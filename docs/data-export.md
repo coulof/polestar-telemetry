@@ -1,15 +1,25 @@
-# RVDC data exports (`request_rvdc`)
+# Polestar Data Portal exports
 
-RVDC (**Remote Vehicle Data Collection**) is Volvo/Polestar's internal diagnostic collection system. The `request_rvdc_<uuid>.xml` file included in a Polestar Data Portal / GDPR export holds periodic ECU diagnostic snapshots rather than trip or charging telemetry.
+An export requested from the [Polestar Data Portal](https://data-portal.polestar.com/) (GDPR / EU Data Act export) produces four data files for a vehicle: `vts.json`, `chronos.json`, `request_rvdc_<uuid>.xml`, and `request_dro_<uuid>.xml`.
 
-## Why it cannot backfill `telemetry.db`
+## Export contents
 
-- **Date-only granularity:** records carry date-only `<Date>` tags (`YYYY-MM-DD`) with no per-snapshot time-of-day on most DIDs (the date range itself is chosen when requesting the export on the Polestar Data Portal).
-- **No trips or charging curves:** there are no GPS coordinates, `usageMode` transitions, or charging power/rate streams.
+| File | Service | Contents | History? |
+|---|---|---|---|
+| `vts.json` | Vehicle Telemetry Service | Top-level `telematics` object with the same 8 domains polled by `polestar-telemetry` (`availability`, `battery`, `exterior`, `health`, `odometer`, `parkingClimatization`, `location`, `preCleaning`) and the same JSON schema | **No** — 1 snapshot per domain (latest state only) |
+| `chronos.json` | Charging & timers | 7 domains (`chargeLocations`, `overrideChargeTimer`, `globalChargeTimer`, `targetSoc`, `ampLimit`, `isAtChargeLocation`, `parkingClimateTimer`); `isAtChargeLocation` can be `[null]` and `overrideChargeTimer` is not currently polled by `polestar-telemetry` | **No** — 1 entry per domain (latest settings only) |
+| `request_rvdc_<uuid>.xml` | Remote Vehicle Data Collection | Periodic UDS diagnostic snapshots across ECUs for the date range requested in the portal | **Yes** — daily/periodic ECU records, date-tagged |
+| `request_dro_<uuid>.xml` | Diagnostic Readout (DRO) | Workshop / on-demand diagnostic readouts in the same `<Records>` XML wrapper (empty `<Records></Records>` when none occurred in the requested range) | Event-based (untested with populated records) |
 
-What it *does* expose is diagnostic state that the Polestar Data Portal API omits — most notably the BMS **high-voltage battery State of Health (SoH)**, **per-cell voltages**, and odometer snapshots, which a longer export range may still be useful for tracking over time.
+## Why exports cannot backfill `telemetry.db`
 
-## File format
+- **Latest state only in `vts.json` and `chronos.json`:** the underlying `vts` and `chronos` services only retain the current state per domain, so the export contains the exact same single-snapshot view already returned by the live API.
+- **Date-only granularity in `request_rvdc`:** records carry date-only `<Date>` tags (`YYYY-MM-DD`) with no per-snapshot time-of-day on most DIDs (the date range itself is chosen when requesting the export on the Polestar Data Portal).
+- **No trips or charging curves:** `request_rvdc` contains no GPS coordinates, `usageMode` transitions, or charging power/rate streams.
+
+What `request_rvdc_<uuid>.xml` *does* expose is diagnostic state that the Polestar Data Portal API omits — most notably the BMS **high-voltage battery State of Health (SoH)**, **per-cell voltages**, and odometer snapshots, which a longer export range may still be useful for tracking over time.
+
+## `request_rvdc` file format
 
 ```xml
 <Records>
@@ -26,7 +36,7 @@ Each `<RO>` payload is a comma-separated list of raw **UDS (ISO 14229)** hex res
 - **`62 <DID> <payload>`** — positive response to `ReadDataByIdentifier` (`0x22`), where `<DID>` is a 4-hex-digit Data Identifier. Every block starts with `62F120...`, which carries the ECU's software/part number and identifies the source ECU (important because DIDs are ECU-scoped: the same DID can mean completely different things on two ECUs).
 - **`59 02|03|04|06 ...`** — positive response to `ReadDTCInformation` (`0x19`), containing stored diagnostic trouble codes (DTCs) and freeze frames.
 
-## Notable DIDs
+## Notable RVDC DIDs
 
 | DID | ECU | Decoding | Meaning & notes | Source |
 |---|---|---|---|---|
@@ -48,7 +58,7 @@ Each `<RO>` payload is a comma-separated list of raw **UDS (ISO 14229)** hex res
 
 ## Privacy
 
-Like `telemetry.db`, RVDC exports contain vehicle-identifying data (such as the HV battery serial number and connectivity/drive-cycle timestamps). Keep export files out of git — place them in the gitignored `export/` directory if inspecting locally.
+Like `telemetry.db`, all export files (`vts.json`, `chronos.json`, `request_rvdc_*.xml`, `request_dro_*.xml`) contain vehicle-identifying data such as the VIN, GPS position, HV battery serial number, and timestamps. Keep export files out of git — place them in the gitignored `export/` directory if inspecting locally.
 
 ## Attribution
 

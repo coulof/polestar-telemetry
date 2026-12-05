@@ -100,7 +100,7 @@ mise run app                        # dashboard on http://localhost:8501
 | [Configuration](docs/configuration.md) | Credentials, environment variables, `config.toml` (prices, tariffs, timezone) |
 | [The dashboard](docs/dashboard.md) | What each tab shows and how the data behaves |
 | [Database](docs/database.md) | The SQLite schema as a diagram, who writes each table, and the keys that outlive the data |
-| [RVDC data exports](docs/rvdc.md) | What the `request_rvdc` XML in Polestar data exports contains (UDS DIDs, HV battery SoH and cell voltages) |
+| [Data exports](docs/data-export.md) | What the Polestar Data Portal export contains (`vts.json`, `chronos.json`, and `request_rvdc` UDS DIDs) |
 | [Deployment](docs/deployment.md) | Containers, boot persistence, login page, backups, updates, Claude reports, troubleshooting |
 | [Development](docs/development.md) | Tests, README images, code layout |
 | [`SECURITY.md`](SECURITY.md) | What to know before exposing the dashboard, and how to report a vulnerability |
@@ -110,7 +110,7 @@ mise run app                        # dashboard on http://localhost:8501
 
 1. Build the real month-to-month **Compare** view. A mock-up exists (`POLESTAR_MOCK=1`); it needs a few weeks of real history.
 2. Import local history into the server database.
-3. Optional import of HV battery SoH and cell data from `request_rvdc` exports (the XML/UDS format is documented in [RVDC data exports](docs/rvdc.md)).
+3. Optional import of HV battery SoH and cell data from `request_rvdc` exports (the export files and UDS format are documented in [Data exports](docs/data-export.md)).
 4. Saved charge locations: the API endpoint exists but returns 404 for this car, so there is nothing to import yet.
 5. A step-by-step guide to getting API access, with portal screenshots: the links and values are documented under Credentials, but the portal's own screens (registering, creating the credential, where each value is shown) are not described yet.
 
