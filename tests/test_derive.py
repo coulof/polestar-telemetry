@@ -219,3 +219,19 @@ def test_battery_kwh_argument_scales_energy_without_touching_the_module_default(
     base = derive.trips(o, b, battery_kwh=50)
     assert a.loc[0, "kwh"] == 2 * base.loc[0, "kwh"]
     assert derive.BATTERY_KWH == default
+
+
+def test_trip_soc_end_ignores_charging_and_respects_bounds():
+    ch, idle, done = "CHARGING_STATUS_V2_CHARGING", "CHARGING_STATUS_V2_IDLE", "CHARGING_STATUS_V2_DONE"
+    o, a = odo([0, 20], [100_000, 120_000]), avail([0, 20], [DRIVE, STOP])
+    plugged_soon = derive.trips(o, bat([0, 20 - 1 / 6, 35, 70], [70, 65, 66, 85], [idle, idle, ch, ch]), availability=a)
+    assert plugged_soon.loc[0, "soc_start"] == 70 and plugged_soon.loc[0, "soc_end"] == 65 and plugged_soon.loc[0, "kwh"] > 0
+    idle_before_charge = derive.trips(o, bat([0, 15, 22, 35], [70, 66, 65, 80], [idle, idle, idle, ch]), availability=a)
+    assert idle_before_charge.loc[0, "soc_end"] == 65
+    charge_blocks_done = derive.trips(o, bat([0, 10, 23, 28], [70, 65, 67, 85], [idle, idle, ch, done]), availability=a)
+    assert charge_blocks_done.loc[0, "soc_end"] == 65
+    b = bat([0, 12, 25, 42], [70, 65, 64, 60])
+    b["time"] = b["time"].dt.tz_convert("Europe/Paris").astype("datetime64[us, Europe/Paris]")
+    two_legs = derive.trips(odo([0, 20, 24, 40], [100_000, 120_000, 120_000, 130_000]), b,
+                            availability=avail([0, 20, 24, 40], [DRIVE, STOP, DRIVE, STOP]))
+    assert two_legs["soc_end"].tolist() == [65.0, 60.0]
