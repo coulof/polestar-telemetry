@@ -1,7 +1,7 @@
 """Hero's Path: place labelling and stop derivation on small synthetic frames (made-up coordinates)."""
 import pandas as pd
 
-from polestar import path
+from polestar import config, path
 
 HOME, FAR = (57.7000, 11.9000), (57.8000, 12.1000)
 CFG = {"locations": [{"name": "Home", "lat": HOME[0], "lon": HOME[1], "radius_m": 100}]}
@@ -115,3 +115,18 @@ def test_places_do_not_count_time_before_the_first_data():
     now = pd.Timestamp("2026-11-10 12:00", tz="UTC")
     table = path.places_table(t, now, 30, first_seen=pos["time"].min())
     assert table["time there (h)"].sum() == 4                     # 07:00-08:00 and 08:30-12:00, not 30 days
+
+
+def test_label_positions_matches_wider_location_when_closer_location_has_smaller_radius():
+    campus = (57.7000, 11.9000)
+    garage = (57.7005, 11.9000)                                  # ~56 m from Campus
+    point = (57.7010, 11.9000)                                   # ~56 m from Garage (>30 m), ~111 m from Campus (<=200 m)
+    cfg = {"locations": [
+        {"name": "Garage", "lat": garage[0], "lon": garage[1], "radius_m": 30},
+        {"name": "Campus", "lat": campus[0], "lon": campus[1], "radius_m": 200},
+    ]}
+    df = loc([("2026-11-10 08:00", *point)])
+    pos, places, _ = path.label_positions(df, cfg)
+    assert config.match(cfg, *point)["name"] == "Campus"
+    assert list(pos["place"]) == ["Campus"]
+    assert places == {"Campus": campus}
