@@ -64,6 +64,8 @@ def load_all(path):
 
 @st.fragment(run_every=60)
 def now_tab():
+    if admin.configured("viewer") and not admin.unlocked(st.session_state, scope="viewer"):
+        st.rerun(scope="app")
     data, _ = load_all(DB_PATH)
     battery, location = data["battery"], data["location"]
     cfg = config.load()
