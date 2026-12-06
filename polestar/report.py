@@ -127,6 +127,7 @@ def store(db, week, markdown, week_stats, model):
 
 def record_failure(db, week, error):
     """Remember that the report for `week` could not be written (shown on the Report tab)."""
+    stats.kind_of(week)
     db.execute("INSERT OR REPLACE INTO report_failures (week, failed_at, error) VALUES (?,?,?)",
                (week, dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), error.strip()[:300]))
     db.commit()
