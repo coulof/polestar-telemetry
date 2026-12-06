@@ -35,7 +35,7 @@ def test_set_replace_and_clear_roundtrip(db):
     assert costs.load(db) == {2000: 9.0}
 
 
-@pytest.mark.parametrize("bad", [-1, float("nan"), "abc"])
+@pytest.mark.parametrize("bad", [-1, float("nan"), float("inf"), float("-inf"), "abc"])
 def test_invalid_costs_are_rejected(db, bad):
     with pytest.raises(ValueError):
         costs.set_cost(db, 1000, bad)
