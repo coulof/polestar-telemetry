@@ -219,3 +219,11 @@ def test_battery_kwh_argument_scales_energy_without_touching_the_module_default(
     base = derive.trips(o, b, battery_kwh=50)
     assert a.loc[0, "kwh"] == 2 * base.loc[0, "kwh"]
     assert derive.BATTERY_KWH == default
+
+
+def test_odometer_fallback_keeps_first_moving_reading_after_gap():
+    b = bat([0], [80])
+    single = derive.trips(odo([0, 60], [100_000, 115_000]), b)
+    assert single["km"].tolist() == [15.0] and single["minutes"].tolist() == [60]
+    split = derive.trips(odo([0, 5, 10, 60, 65], [100_000, 105_000, 110_000, 115_000, 120_000]), b)
+    assert split["km"].tolist() == [10.0, 10.0] and split["minutes"].tolist() == [10, 55]
