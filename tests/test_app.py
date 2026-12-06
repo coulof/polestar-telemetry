@@ -222,3 +222,20 @@ def test_place_labels_need_the_admin_password_then_can_be_set_and_removed(app, d
     assert not at.exception
     with collect.connect(demo_db) as db:
         assert place_labels.load(db) == {}
+
+
+def test_air_tab_with_aqi_only_readings_renders_cleanly(app, tmp_path, monkeypatch):
+    path = str(tmp_path / "aqi_only.db")
+    now = int(time.time()) - 120
+    with collect.connect(path) as db:
+        for days_back, aqi in ((1, 18), (0, 22)):
+            t = now - days_back * 86400
+            collect.store(db, make_demo_db.VIN, "preCleaning",
+                          {"timestamp": {"seconds": t}, "measuredAirQualityIndex": aqi, "measurementDate": {"seconds": t}})
+        db.commit()
+    monkeypatch.setattr(collect, "DB_PATH", path)
+    at = app.run()
+    assert not at.exception
+    assert any("Trends appear once a few readings are stored" in i.value for i in at.info)
+    assert any(m.label == "PM2.5" and m.value == "—" for m in at.metric)
+    assert any(m.label == "Car's air index" and m.value == "22" for m in at.metric)

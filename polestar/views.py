@@ -146,11 +146,12 @@ def air_bands(fig, cfg, top):
     """Shade the Good / Moderate / High PM2.5 bands behind a chart; `top` is the highest value on the y axis."""
     p = theme.palette()
     lim = cfg["air"]
-    for lo, hi, key in ((0, lim["good"], "good"), (lim["good"], lim["moderate"], "moderate"), (lim["moderate"], max(top, lim["moderate"] * 1.2), "high")):
+    ceil = max(0.0 if pd.isna(top) else float(top), lim["moderate"] * 1.2)
+    for lo, hi, key in ((0, lim["good"], "good"), (lim["good"], lim["moderate"], "moderate"), (lim["moderate"], ceil, "high")):
         fig.add_hrect(y0=lo, y1=hi, fillcolor=rgba(p[AIR_COLOUR[key]], 0.10), line_width=0, layer="below",
                       annotation_text=AIR_LABEL[key], annotation_position="top left",
                       annotation_font=dict(size=11, color=p["muted"]))
-    fig.update_yaxes(range=[0, max(top, lim["moderate"] * 1.2)])
+    fig.update_yaxes(range=[0, ceil])
     return fig
 
 
