@@ -4,9 +4,9 @@ Snapshots are sparse and event-driven, so everything here is an estimate:
 energy comes from SoC deltas x battery capacity (BATTERY_KWH) or from
 integrating reported charging power.
 """
+from contextlib import closing
 import json
 import os
-import sqlite3
 
 import pandas as pd
 
@@ -178,8 +178,9 @@ def charge_sessions(battery, battery_kwh=None):
 
 
 def derive_all(path):
-    db = sqlite3.connect(path)
-    b, o, a = load(db, "battery"), load(db, "odometer"), load(db, "availability")
+    from .collect import connect
+    with closing(connect(path)) as db:
+        b, o, a = load(db, "battery"), load(db, "odometer"), load(db, "availability")
     return trips(o, b, availability=a), charge_sessions(b)
 
 
