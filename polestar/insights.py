@@ -88,13 +88,15 @@ def activity_grid(segments, tz):
     cols = ["date", "hour", "state", "minutes"]
     rows = []
     for _, s in segments[segments["state"] != "Parked"].iterrows():
-        start, end = s["start"].tz_convert(tz), s["end"].tz_convert(tz)
+        # floor and step in UTC so DST fall-back hours never hit ambiguous local timestamps
+        start, end = s["start"].tz_convert("UTC"), s["end"].tz_convert("UTC")
         cur = start.floor("h")
         while cur < end:
             nxt = cur + pd.Timedelta(hours=1)
             minutes = (min(end, nxt) - max(start, cur)).total_seconds() / 60
             if minutes > 0:
-                rows.append((cur.date(), cur.hour, s["state"], minutes))
+                local = cur.tz_convert(tz)
+                rows.append((local.date(), local.hour, s["state"], minutes))
             cur = nxt
     if not rows:
         return pd.DataFrame(columns=cols)
