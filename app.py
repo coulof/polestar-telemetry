@@ -1,5 +1,6 @@
 """Streamlit dashboard over data/telemetry.db. Run: mise run app"""
 import json
+import math
 import os
 from contextlib import closing
 from zoneinfo import ZoneInfo
@@ -359,7 +360,7 @@ with tab_charge:
                     st.rerun()
                 c1, c2, c3 = st.columns([2, 1, 1], vertical_alignment="bottom")
                 amount = c1.number_input("Total paid (€)", min_value=0.0, step=0.5, format="%.2f", key=f"cost_{sk}",
-                                         value=float(s["cost"]) if pd.notna(s["cost"]) else 0.0,
+                                         value=max(0.0, float(s["cost"])) if pd.notna(s["cost"]) and math.isfinite(s["cost"]) else 0.0,
                                          help="What you actually paid for this session, fees included. It replaces the estimate here and in the weekly report.")
                 if c2.button("Save", key=f"save_{sk}", width="stretch") and admin.unlocked(st.session_state):
                     with closing(connect(DB_PATH)) as wdb:
