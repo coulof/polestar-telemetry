@@ -154,7 +154,7 @@ def summary(db, pid):
     pt, ps = window(prev_start, start)
     batt_w = _in(battery, "time", start, end, tz)
     soc = pd.to_numeric(batt_w.get("batteryChargeLevelPercentage"), errors="coerce") if not batt_w.empty else pd.Series(dtype=float)
-    drain = derive.idle_drain(batt_w, t) if not batt_w.empty else pd.DataFrame(columns=["soc_lost_pct"])
+    drain = derive.idle_drain(batt_w, trips, tz=tz)
     cap = insights.capacity_trend(s)
     rr = insights.real_range(t)
     air = derive.air_quality(pre)
