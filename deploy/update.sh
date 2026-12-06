@@ -16,9 +16,15 @@ podman-compose build
 systemctl --user restart polestar-telemetry
 systemctl --user is-active polestar-telemetry
 
-addr="$(systemctl --user show polestar-telemetry -p Environment --value | tr ' ' '\n' | sed -n 's/^BIND_ADDR=//p')"
+addr="$(systemctl --user show polestar-telemetry -p Environment --value | tr ' ' '\n' | sed -n 's/^BIND_ADDR=//p' | tail -n 1)"
+case "$addr" in
+  ""|0.0.0.0) addr=127.0.0.1 ;;
+  ::)         addr="[::1]" ;;
+  \[*\])      ;;
+  *:*)        addr="[$addr]" ;;
+esac
 for _ in $(seq 1 30); do
-  if curl -fsS "http://${addr:-127.0.0.1}:8501/_stcore/health" >/dev/null 2>&1; then
+  if curl -fsS "http://$addr:8501/_stcore/health" >/dev/null 2>&1; then
     echo "healthy"; exit 0
   fi
   sleep 2
