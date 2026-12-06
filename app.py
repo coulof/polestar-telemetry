@@ -508,11 +508,11 @@ with tab_air:
             c[3].metric("Cycle valid", "Yes" if last["cycle_valid"] else "No", border=True)
         st.caption(f"Last reading {last['time']:%d %b %H:%M}. {len(air)} reading(s) stored. The car measures only now and then, "
                    "so these are spot readings, not a continuous record.")
-        if len(air_v) < 2:
+        pm = air_v.dropna(subset=["pm25"])
+        if len(pm) < 2:
             empty("Trends appear once a few readings are stored (the car reports after each measurement).",
                   ":material/hourglass_empty:")
         else:
-            pm = air_v.dropna(subset=["pm25"])
             fig = line_chart(pm, "time", "pm25", "PM2.5 readings", "PM2.5", mode="markers")
             fig.update_traces(hovertemplate="%{x|%d %b %H:%M}<br>%{y:.0f} PM2.5<extra></extra>",   # ring keeps stacked dots apart
                               marker=dict(opacity=0.85, line=dict(width=2, color=theme.palette()["surface"])))
@@ -521,7 +521,7 @@ with tab_air:
                 fig.update_xaxes(range=xrange)
             st.plotly_chart(fig, width="stretch")
         daily = derive.air_daily(air_v, LOCAL_TZ)
-        if len(daily) >= 2:
+        if daily["pm25_max"].notna().sum() >= 2:
             st.plotly_chart(views.air_daily_chart(daily, cfg_a, xrange), width="stretch")
         if not daily.empty:
             st.subheader("Daily summary")
