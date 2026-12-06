@@ -101,8 +101,9 @@ def next_cheaper_start(loc, local_dt):
     """Start (local datetime) of a cheaper rate beginning within the next 24 hours, or None."""
     now_price = price_at(loc, local_dt)
     best = None
-    for t in loc.get("tariff", []):
-        h, m = divmod(_minutes(t["from"]), 60)
+    # Midnight covers day-of-week (`days`) tariff transitions.
+    times = {(0, 0)} | {divmod(_minutes(t[k]), 60) for t in loc.get("tariff", []) for k in ("from", "to")}
+    for h, m in times:
         for add in (0, 1):
             cand = (local_dt + dt.timedelta(days=add)).replace(hour=h, minute=m, second=0, microsecond=0)
             if local_dt < cand <= local_dt + dt.timedelta(hours=24) and price_at(loc, cand) < now_price:
