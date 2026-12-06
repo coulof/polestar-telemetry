@@ -25,7 +25,7 @@ if admin.configured("viewer") and not admin.unlocked(st.session_state, scope="vi
     _, mid, _ = st.columns([1, 2, 1])
     with mid, st.form("login"):
         st.subheader("Polestar telemetry")
-        pw = st.text_input("Password", type="password")
+        pw = st.text_input("Password", type="password", max_chars=admin.MAX_PASSWORD_BYTES)
         if st.form_submit_button("Sign in", width="stretch"):
             problem = admin.unlock(st.session_state, pw, scope="viewer")
             if problem:
@@ -321,7 +321,7 @@ with tab_charge:
                 st.caption(":material/lock: Editing is off. Set `ADMIN_PASSWORD` in `.env` and restart to enable it.")
             elif not admin.unlocked(st.session_state):
                 with st.form("admin_unlock", clear_on_submit=True, border=False):
-                    pw = st.text_input("Admin password", type="password")
+                    pw = st.text_input("Admin password", type="password", max_chars=admin.MAX_PASSWORD_BYTES)
                     if st.form_submit_button("Unlock"):
                         problem = admin.unlock(st.session_state, pw)
                         if problem:
