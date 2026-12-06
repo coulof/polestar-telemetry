@@ -115,9 +115,12 @@ def collect_once(client, db):
     get stored; whatever was fetched is committed even if a later call raises."""
     new = {}
     fetched = False
+    target = config.load()["vin"]
     try:
         for vin in client.vehicles()["data"]:
             vin = vin if isinstance(vin, str) else vin["vin"]
+            if target and vin != target:
+                continue
             for domain in DOMAINS:
                 try:
                     data = client.telemetry(vin, domain)["data"]
@@ -138,12 +141,16 @@ def collect_once(client, db):
     return new
 
 
-def is_active(db):
+def is_active(db, vin=None):
     """True while the car is charging or being driven (latest events)."""
+    v = config.resolve_vin(db, vin)
+    if v is None:
+        return False
+
     def latest(domain, key):
         row = db.execute(
-            "SELECT json_extract(payload, ?) FROM snapshots WHERE domain = ? ORDER BY ts DESC LIMIT 1",
-            (f"$.{key}", domain),
+            "SELECT json_extract(payload, ?) FROM snapshots WHERE vin = ? AND domain = ? ORDER BY ts DESC LIMIT 1",
+            (f"$.{key}", v, domain),
         ).fetchone()
         return row[0] if row else None
 
