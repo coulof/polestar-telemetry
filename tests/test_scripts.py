@@ -1,5 +1,6 @@
 """The host scripts, run against fake podman, claude and curl: failures must be recorded and notified."""
 import os
+import shlex
 import stat
 import subprocess
 from pathlib import Path
@@ -39,20 +40,32 @@ echo "## A week"
 FAKE_CURL = r"""#!/usr/bin/env bash
 echo "curl $*" >> "$LOG"
 """
+FAKE_SYSTEMCTL = r"""#!/usr/bin/env bash
+[[ "$*" == *" show "* ]] && printf '%s\n' "${SYSTEMCTL_ENV:-}" || true
+"""
+FAKE_IP = r"""#!/usr/bin/env bash
+echo "ip $*" >> "$LOG"
+printf '%s\n' "${IP_ADDRS:-}"
+"""
 
 
 @pytest.fixture
 def env(tmp_path):
     bindir = tmp_path / "bin"
     bindir.mkdir()
-    for name, body in (("podman", FAKE_PODMAN), ("claude", FAKE_CLAUDE), ("curl", FAKE_CURL)):
+    for name, body in (
+        ("podman", FAKE_PODMAN), ("claude", FAKE_CLAUDE), ("curl", FAKE_CURL),
+        ("systemctl", FAKE_SYSTEMCTL), ("ip", FAKE_IP),
+        ("git", "#!/bin/sh\n"), ("podman-compose", "#!/bin/sh\n"), ("sleep", "#!/bin/sh\n"),
+    ):
         (bindir / name).write_text(body)
         (bindir / name).chmod(stat.S_IRWXU)
     log = tmp_path / "calls.log"
     base = {"PATH": f"{bindir}:{os.environ['PATH']}", "HOME": str(tmp_path), "LOG": str(log), "CLAUDE_BIN": str(bindir / "claude")}
 
     def run(script, *args, **extra):
-        r = subprocess.run(["bash", str(ROOT / "deploy" / script), *args], env={**base, **extra}, capture_output=True, text=True)
+        cmd = script if isinstance(script, list) else ["bash", str(ROOT / "deploy" / script), *args]
+        r = subprocess.run(cmd, env={**base, **extra}, capture_output=True, text=True)
         return r, (log.read_text() if log.exists() else "")
     return run
 
@@ -179,3 +192,37 @@ def test_before_the_first_poll_nothing_happens(env):
 def test_without_a_heartbeat_url_only_the_local_alert_remains(env):
     r, log = env("freshness.sh", NOTIFY_URL="https://ntfy.test/topic", FRESH_AGE=str(9 * 3600))
     assert "ntfy.test" in log and "hc.test" not in log
+
+
+@pytest.mark.parametrize("systemd_env,expected", [
+    ("BIND_ADDR=127.0.0.1 BIND_ADDR=100.64.0.5", "http://100.64.0.5:8501/_stcore/health"),
+    ("BIND_ADDR=0.0.0.0", "http://127.0.0.1:8501/_stcore/health"),
+    ("BIND_ADDR=::", "http://[::1]:8501/_stcore/health"),
+    ("BIND_ADDR=fd7a:115c:a1e0::5", "http://[fd7a:115c:a1e0::5]:8501/_stcore/health"),
+    ("", "http://127.0.0.1:8501/_stcore/health"),
+])
+def test_update_sh_resolves_bind_addr(env, tmp_path, systemd_env, expected):
+    (tmp_path / "deploy").mkdir()
+    script = tmp_path / "deploy" / "update.sh"
+    script.write_text((ROOT / "deploy" / "update.sh").read_text())
+    (tmp_path / "config.toml").touch()
+    (tmp_path / ".env").touch()
+    r, log = env(script, SKIP_TESTS="1", SYSTEMCTL_ENV=systemd_env)
+    assert r.returncode == 0 and curls(log) == [f"curl -fsS {expected}"]
+
+
+def test_service_exec_start_pre_bind_addr(env):
+    cmd = next(
+        shlex.split(line.split("=", 1)[1])
+        for line in (ROOT / "deploy" / "polestar-telemetry.service").read_text().splitlines()
+        if line.startswith("ExecStartPre=")
+    )
+    for wildcard in ("0.0.0.0", "::"):
+        r, log = env(cmd, BIND_ADDR=wildcard)
+        assert r.returncode == 0 and log == ""
+    r, _ = env(cmd, BIND_ADDR="10.0.0.1", IP_ADDRS="2: eth0    inet 10a0b0c1/24 scope global eth0")
+    assert r.returncode == 1 and "10.0.0.1 not up" in r.stderr
+    r, _ = env(cmd, BIND_ADDR="10.0.0.1", IP_ADDRS="2: eth0    inet 10.0.0.1/24 scope global eth0")
+    assert r.returncode == 0
+    r, log = env(cmd, BIND_ADDR="fd7a:115c:a1e0::5", IP_ADDRS="2: tailscale0    inet6 fd7a:115c:a1e0::5/128 scope global")
+    assert r.returncode == 0 and "ip -o addr show" in log and "-4" not in log
