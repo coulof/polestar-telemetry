@@ -92,6 +92,13 @@ def test_a_given_period_id_runs_only_that_one(env):
     assert r.returncode == 0 and "--store 2026-Q3" in log and "--due" not in log
 
 
+def test_glob_and_space_ids_are_not_expanded(env):
+    r, log = env("report.sh", "* ?")
+    assert r.returncode == 0 and "--store * ? " in log and "app.py" not in log
+    r, log = env("report.sh", UNGRADED="* ?")
+    assert r.returncode == 0 and "--store-grade * ?" in log and "app.py" not in log
+
+
 def test_disabled_integration_skips_claude_and_stays_quiet(env):
     r, log = env("report.sh", NOTIFY_URL="https://ntfy.test/topic", REPORT_OFF="1", CLAUDE_FAIL="1")
     assert r.returncode == 0 and "disabled" in r.stdout

@@ -77,9 +77,10 @@ printf ok | claude -p --tools "" --no-session-persistence --output-format text >
   || { echo "claude is not logged in: run claude and log in" >&2; exit 1; }
 collector="$(podman ps --filter name=collector --format '{{ "{{" }}.Names{{ "}}" }}' | head -1)"
 unit="$HOME/.config/systemd/user"; mkdir -p "$unit"
-sed -e "s|%h/src/polestar-telemetry|$PWD|" \
-    -e "/^\\[Service\\]/a Environment=COLLECTOR=$collector" \
-    deploy/polestar-report.service > "$unit/polestar-report.service"
+python3 -c 'import pathlib, sys
+s = pathlib.Path("deploy/polestar-report.service").read_text().replace("%h/src/polestar-telemetry", sys.argv[1])
+print(s.replace("[Service]\\n", "[Service]\\nEnvironment=COLLECTOR=" + sys.argv[2] + "\\n", 1), end="")
+' "$PWD" "$collector" > "$unit/polestar-report.service"
 cp deploy/polestar-report.timer "$unit/"
 systemctl --user daemon-reload && systemctl --user enable --now polestar-report.timer
 echo "report timer enabled (daily catch-up); run it now with: deploy/report.sh"
