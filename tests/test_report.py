@@ -212,3 +212,21 @@ def test_old_databases_get_the_grade_columns(tmp_path):
     assert {"score", "score_note"} <= {r[1] for r in d.execute("PRAGMA table_info(reports)")}
     assert report.ungraded(d) == ["2026-W20"]
     connect(path)                                                 # a second connect does not try to add them again
+
+
+def test_trip_crossing_period_cutoff_does_not_inflate_parked_drain(tmp_path):
+    d = connect(str(tmp_path / "cross.db"))
+    n = 0
+    # Trip starts Sun 17 May 23:45 (2026-W20) and ends Mon 18 May 00:20 (2026-W21).
+    for ts_ep, mode, odo_m in ((epoch(17, 23, 45), "USAGE_MODE_DRIVING", 5_000_000),
+                               (epoch(18, 0, 20), "USAGE_MODE_INACTIVE", 5_020_000)):
+        n += 1; snap(d, n, "availability", ts_ep, usageMode=mode)
+        n += 1; snap(d, n, "odometer", ts_ep, odometerMeters=odo_m)
+    for ts_ep, soc in ((epoch(18, 0, 5), 64), (epoch(18, 0, 25), 58), (epoch(18, 2, 0), 57)):
+        n += 1; snap(d, n, "battery", ts_ep, batteryChargeLevelPercentage=soc,
+                     chargingStatusV2="CHARGING_STATUS_V2_IDLE")
+    d.commit()
+
+    s = stats.summary(d, "2026-W21")
+    assert s["driving"]["trips"] == 0
+    assert s["battery"]["parked_drain_pct"] == 1.0

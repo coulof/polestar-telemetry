@@ -167,10 +167,9 @@ if period_days:
 else:
     battery_v = battery
 
-trip_table = derive.trips(odometer, battery, availability=data["availability"], battery_kwh=battery_kwh())
+all_trips = derive.trips(odometer, battery, availability=data["availability"], battery_kwh=battery_kwh())
 sessions = derive.charge_sessions(battery, battery_kwh())
-if period_days and not trip_table.empty:
-    trip_table = trip_table[trip_table["start"] >= cutoff]
+trip_table = all_trips[all_trips["start"] >= cutoff] if period_days and not all_trips.empty else all_trips
 if period_days and not sessions.empty:
     sessions = sessions[sessions["start"] >= cutoff]
 sessions = derive.price_sessions(sessions, location, config.load(), battery, manual=manual_costs(), locations=manual_locations())
@@ -414,7 +413,7 @@ with tab_batt:
                           line_width=0, layer="below")
         st.plotly_chart(fig, width="stretch")
         st.caption("Shaded green: charging sessions.")
-        drain = derive.idle_drain(battery_v, trip_table)
+        drain = derive.idle_drain(battery_v, all_trips)
         if drain.empty:
             empty("No parked drain measured yet (needs consecutive readings while parked and not charging).")
         else:

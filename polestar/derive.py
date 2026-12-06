@@ -183,7 +183,7 @@ def derive_all(path):
     return trips(o, b, availability=a), charge_sessions(b)
 
 
-def idle_drain(battery, trip_table):
+def idle_drain(battery, trip_table, tz=None):
     """Daily SoC lost while parked: drops between consecutive non-charging readings
     that do not overlap a trip. Returns columns date, soc_lost_pct."""
     if battery.empty or "batteryChargeLevelPercentage" not in battery:
@@ -195,7 +195,8 @@ def idle_drain(battery, trip_table):
     ok = (drop > 0) & ~charging & ~charging.shift(fill_value=False)
     for _, tr in trip_table.iterrows():
         ok &= ~((prev["time"] < tr["end"]) & (b["time"] > tr["start"]))
-    out = pd.DataFrame({"date": b.loc[ok, "time"].dt.date, "soc_lost_pct": drop[ok]})
+    times = b.loc[ok, "time"].dt.tz_convert(tz) if tz is not None else b.loc[ok, "time"]
+    out = pd.DataFrame({"date": times.dt.date, "soc_lost_pct": drop[ok]})
     return out.groupby("date", as_index=False)["soc_lost_pct"].sum()
 
 
