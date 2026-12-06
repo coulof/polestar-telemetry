@@ -4,8 +4,14 @@ Settings come from the `pdp-charging/*` endpoints (stored as snapshots like ever
 import datetime as dt
 import json
 
-def latest_payload(db, domain):
-    row = db.execute("SELECT payload FROM snapshots WHERE domain = ? ORDER BY ts DESC LIMIT 1", (domain,)).fetchone()
+from . import config
+
+
+def latest_payload(db, domain, vin=None):
+    v = config.resolve_vin(db, vin)
+    row = db.execute(
+        "SELECT payload FROM snapshots WHERE vin = ? AND domain = ? ORDER BY ts DESC LIMIT 1", (v, domain)
+    ).fetchone() if v else None
     return json.loads(row[0]) if row else None
 
 

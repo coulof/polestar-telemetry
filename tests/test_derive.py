@@ -219,3 +219,31 @@ def test_battery_kwh_argument_scales_energy_without_touching_the_module_default(
     base = derive.trips(o, b, battery_kwh=50)
     assert a.loc[0, "kwh"] == 2 * base.loc[0, "kwh"]
     assert derive.BATTERY_KWH == default
+
+
+def test_load_isolates_vins_and_uses_snapshots_ts(tmp_path, monkeypatch):
+    from polestar import collect
+
+    monkeypatch.setenv("CONFIG_PATH", str(tmp_path / "none.toml"))
+    monkeypatch.delenv("POLESTAR_VIN", raising=False)
+    db = collect.connect(str(tmp_path / "t.db"))
+    assert derive.load(db, "battery").empty
+
+    vin_a, vin_b = "TESTVINA000000001", "TESTVINB000000002"
+    collect.store(db, vin_a, "battery", {"timestamp": {"seconds": 100}, "metaEventId": "a1", "batteryChargeLevelPercentage": 80})
+    collect.store(db, vin_b, "battery", {"timestamp": {"seconds": 200}, "metaEventId": "b1", "batteryChargeLevelPercentage": 40})
+    db.commit()
+
+    assert derive.load(db, "battery")["batteryChargeLevelPercentage"].tolist() == [80]
+    assert derive.load(db, "battery", vin=vin_b)["batteryChargeLevelPercentage"].tolist() == [40]
+    cfg = tmp_path / "c.toml"
+    cfg.write_text(f'vin = "{vin_b}"\n')
+    monkeypatch.setenv("CONFIG_PATH", str(cfg))
+    assert derive.load(db, "battery")["batteryChargeLevelPercentage"].tolist() == [40]
+    monkeypatch.setenv("POLESTAR_VIN", vin_a)
+    assert derive.load(db, "battery")["batteryChargeLevelPercentage"].tolist() == [80]
+
+    plan = " ".join(r[3] for r in db.execute(
+        "EXPLAIN QUERY PLAN SELECT ts, payload FROM snapshots WHERE vin = ? AND domain = ? ORDER BY ts", (vin_a, "battery")
+    ))
+    assert "snapshots_ts" in plan and "TEMP B-TREE" not in plan

@@ -25,10 +25,13 @@ CHARGING_STATES = {
 }
 
 
-def load(db, domain):
+def load(db, domain, vin=None):
     """Snapshots of one domain as a DataFrame (payload keys flattened), sorted by time."""
+    v = config.resolve_vin(db, vin)
+    if v is None:
+        return pd.DataFrame()
     rows = db.execute(
-        "SELECT ts, payload FROM snapshots WHERE domain = ? ORDER BY ts", (domain,)
+        "SELECT ts, payload FROM snapshots WHERE vin = ? AND domain = ? ORDER BY ts", (v, domain)
     ).fetchall()
     df = pd.json_normalize([json.loads(p) for _, p in rows])
     if df.empty:

@@ -20,14 +20,15 @@ def count(db, domain=None):
 
 class FakeClient:
     """Scripted telemetry: `behaviour[domain]` is a payload dict or an exception to raise."""
-    def __init__(self, behaviour):
-        self.behaviour = behaviour
+    def __init__(self, behaviour, vins=(VIN,)):
+        self.behaviour, self.vins, self.polled = behaviour, list(vins), []
 
     def vehicles(self):
-        return {"data": [VIN]}
+        return {"data": self.vins}
 
     def telemetry(self, vin, domain):
-        b = self.behaviour.get(domain, {"timestamp": {"seconds": 1000}, "metaEventId": f"{domain}-1"})
+        self.polled.append((vin, domain))
+        b = self.behaviour.get(domain, {"timestamp": {"seconds": 1000}, "metaEventId": f"{vin}-{domain}-1"})
         if isinstance(b, Exception):
             raise b
         return {"data": b}
@@ -108,3 +109,33 @@ def test_a_poll_where_everything_fails_does_not_count_as_fresh(db):
     assert freshness.age_seconds(db) is None
     collect.collect_once(FakeClient({d: status_error(404) for d in DOMAINS}), db)
     assert freshness.age_seconds(db) is None
+
+
+def test_collect_once_filters_vin_when_configured(db, tmp_path, monkeypatch):
+    monkeypatch.setenv("CONFIG_PATH", str(tmp_path / "none.toml"))
+    vin2 = "TESTVIN9876543210"
+
+    monkeypatch.setenv("POLESTAR_VIN", vin2)
+    c1 = FakeClient({}, vins=[VIN, vin2])
+    collect.collect_once(c1, db)
+    assert {v for v, _ in c1.polled} == {vin2}
+    assert db.execute("SELECT DISTINCT vin FROM snapshots").fetchall() == [(vin2,)]
+
+    monkeypatch.delenv("POLESTAR_VIN")
+    c2 = FakeClient({}, vins=[VIN, vin2])
+    collect.collect_once(c2, db)
+    assert {v for v, _ in c2.polled} == {VIN, vin2}
+    assert {r[0] for r in db.execute("SELECT DISTINCT vin FROM snapshots")} == {VIN, vin2}
+
+
+def test_is_active_isolates_vins(db, tmp_path, monkeypatch):
+    monkeypatch.setenv("CONFIG_PATH", str(tmp_path / "none.toml"))
+    monkeypatch.delenv("POLESTAR_VIN", raising=False)
+    vin2 = "TESTVIN9876543210"
+    store(db, VIN, "battery", {"timestamp": {"seconds": 10}, "metaEventId": "b1", "chargingStatusV2": "CHARGING_STATUS_V2_IDLE"})
+    store(db, vin2, "availability", {"timestamp": {"seconds": 20}, "metaEventId": "a2", "usageMode": "USAGE_MODE_DRIVING"})
+    db.commit()
+    assert not collect.is_active(db)
+    assert collect.is_active(db, vin=vin2)
+    monkeypatch.setenv("POLESTAR_VIN", vin2)
+    assert collect.is_active(db)
