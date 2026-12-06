@@ -70,6 +70,15 @@ def test_cheapest_price_and_next_cheaper_start():
     assert config.next_cheaper_start({"price_per_kwh": 0.3}, noon) is None
 
 
+def test_next_cheaper_start_peak_and_day_boundaries():
+    peak = {"price_per_kwh": 0.20, "tariff": [{"from": "17:00", "to": "20:00", "price_per_kwh": 0.45}]}
+    assert config.next_cheaper_start(peak, dt.datetime(2026, 11, 11, 18, 30)) == dt.datetime(2026, 11, 11, 20, 0)
+    assert config.next_cheaper_start(peak, dt.datetime(2026, 11, 11, 16, 0)) is None
+    weekday = {"price_per_kwh": 0.20, "tariff": [{"from": "08:00", "to": "08:00", "days": ["mon", "tue", "wed", "thu", "fri"], "price_per_kwh": 0.40}]}
+    assert config.next_cheaper_start(weekday, dt.datetime(2026, 11, 13, 21, 0)) == dt.datetime(2026, 11, 14, 0, 0)
+    assert config.next_cheaper_start(weekday, dt.datetime(2026, 11, 12, 21, 0)) is None
+
+
 def test_saving_is_peak_cost_minus_cheapest_cost():
     cfg = {"timezone": "Europe/Paris", "default_price": None, "locations": [
         {"name": "Home", "lat": 50.0, "lon": 3.0, "radius_m": 100, "price_per_kwh": 0.25,
