@@ -66,6 +66,11 @@ def test_period_ids_for_every_kind():
     assert stats.last_full("quarter", dt.datetime(2026, 10, 1, 8)) == "2026-Q3"
     assert stats.label("2026-11") == "November 2026" and stats.label("2026-Q4") == "Q4 2026"
     assert stats.label("2026-W47") == "Week 47 · 16–22 Nov 2026"
+    for bad in ("2026-99", "2026-00", "2026-W54", "2026-W00", "bogus"):
+        with pytest.raises(ValueError):
+            stats.kind_of(bad)
+        with pytest.raises(ValueError):
+            stats.bounds(bad)
 
 
 def test_month_and_quarter_stats(db):
@@ -174,6 +179,15 @@ def test_parse_grade_reads_clamps_and_rejects():
     for bad in ("", "no json here", '{"reason": "missing score"}', '{"score": "high"}'):
         with pytest.raises((ValueError, KeyError)):
             report.parse_grade(bad)
+    assert report.parse_grade('Sure:\n{"score": 7, "reason": "Nice } brace and { ok."}\nthanks') == (
+        7, "Nice } brace and { ok."
+    )
+
+
+def test_list_reports_ignores_invalid_period_ids(db):
+    for pid in ("2026-W20", "2026-99", "2026-W54"):
+        report.store(db, pid, "## x", {}, "sonnet")
+    assert [r["week"] for r in report.list_reports(db, None)] == ["2026-W20"]
 
 
 def test_due_skips_periods_without_data(db):
@@ -182,6 +196,38 @@ def test_due_skips_periods_without_data(db):
     assert report.due(db, now) == ["2026-Q2"]                  # W26, June and 2025 hold no trips and no sessions
     assert report.has_data({"driving": {"trips": 0}, "charging": {"sessions": 1}})
     assert not report.has_data({"driving": {"trips": 0}, "charging": {"sessions": 0}})
+
+
+def test_due_catches_up_missed_weeks_and_retries_failed_periods(db):
+    # Add trips in W21 (Tue 19 May) and W22 (Tue 26 May), plus a prior report in W19
+    n = 100
+    for day in (19, 26):
+        n += 1; snap(db, n, "odometer", epoch(day, 7), odometerMeters=5_100_000 + day * 1000)
+        n += 1; snap(db, n, "odometer", epoch(day, 7, 20), odometerMeters=5_110_000 + day * 1000)
+        n += 1; snap(db, n, "availability", epoch(day, 7), usageMode="USAGE_MODE_DRIVING")
+        n += 1; snap(db, n, "availability", epoch(day, 7, 20), usageMode="USAGE_MODE_INACTIVE")
+    db.commit()
+    report.store(db, "2026-W19", "## w19", {}, "sonnet")
+    now = dt.datetime(2026, 6, 3, 9)                          # Wednesday of W23 -> last full week is W22
+    assert report.due(db, now) == ["2026-W20", "2026-W21", "2026-W22", "2026-05"]
+
+    # After W22 is stored, an older failed ended period (W20) is retried; unended (W23) or invalid IDs are skipped
+    report.store(db, "2026-W22", "## w22", {}, "sonnet")
+    report.store(db, "2026-05", "## may", {}, "sonnet")
+    report.record_failure(db, "2026-W20", "timeout")
+    report.record_failure(db, "2026-W23", "not ended yet")
+    report.record_failure(db, "2026-99", "bogus")
+    assert report.due(db, now) == ["2026-W20"]
+
+
+def test_stats_main_initializes_empty_db(tmp_path, monkeypatch, capsys):
+    import sys
+    p = str(tmp_path / "new" / "stats.db")
+    monkeypatch.setattr(stats, "DB_PATH", p)
+    monkeypatch.setattr(sys, "argv", ["stats", "--period", "2026-W20"])
+    stats.main()
+    out = json.loads(capsys.readouterr().out)
+    assert out["period_id"] == "2026-W20" and out["driving"]["trips"] == 0
 
 
 def test_best_picks_the_highest_grade_with_data(db):

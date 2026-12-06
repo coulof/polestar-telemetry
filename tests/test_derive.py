@@ -219,3 +219,8 @@ def test_battery_kwh_argument_scales_energy_without_touching_the_module_default(
     base = derive.trips(o, b, battery_kwh=50)
     assert a.loc[0, "kwh"] == 2 * base.loc[0, "kwh"]
     assert derive.BATTERY_KWH == default
+
+
+def test_derive_all_initializes_empty_db(tmp_path):
+    t, s = derive.derive_all(str(tmp_path / "new" / "t.db"))
+    assert t.empty and s.empty

@@ -9,7 +9,6 @@ import argparse
 import datetime as dt
 import json
 import os
-import re
 import subprocess
 import sys
 import tempfile
@@ -81,12 +80,16 @@ def judge_prompt(db, pid):
 
 def parse_grade(text):
     """(score 1-10, reason) from the judge's answer; raises ValueError when it holds no usable grade."""
-    m = re.search(r"\{.*?\}", text or "", re.S)
-    if not m:
-        raise ValueError("no JSON object in the answer")
-    g = json.loads(m.group(0))
-    score = max(1, min(10, int(round(float(g["score"])))))
-    return score, " ".join(str(g.get("reason", "")).split())[:200]
+    s, dec = text or "", json.JSONDecoder()
+    idx = s.find("{")
+    while idx != -1:
+        try:
+            g, _ = dec.raw_decode(s, idx)
+            score = max(1, min(10, int(round(float(g["score"])))))
+            return score, " ".join(str(g.get("reason", "")).split())[:200]
+        except json.JSONDecodeError:
+            idx = s.find("{", idx + 1)
+    raise ValueError("no JSON object in the answer")
 
 
 def store_grade(db, pid, score, reason):
@@ -134,7 +137,8 @@ def record_failure(db, week, error):
 
 def _of_kind(pid, kind):
     try:
-        return kind is None or stats.kind_of(pid) == kind
+        actual = stats.kind_of(pid)
+        return kind is None or actual == kind
     except ValueError:
         return False
 
@@ -158,10 +162,30 @@ def list_weeks(db):
     return list_reports(db, "week")
 
 
+MAX_CATCHUP = {"week": 4, "month": 3, "quarter": 2, "year": 1}
+
+
 def due(db, now):
-    """Ids of the last full week, month, quarter and year that have no report yet and have data (see has_data)."""
-    return [pid for pid in (stats.last_full(k, now) for k in stats.KINDS)
-            if not exists(db, pid) and has_data(stats.summary(db, pid))]
+    """Ids of ended periods due for a report (last full, missed since the newest stored up to MAX_CATCHUP,
+    and failed) that have no report yet and have data."""
+    candidates = []
+    for k in stats.KINDS:
+        latest = p = stats.last_full(k, now)
+        if stored := list_reports(db, k):
+            newest = stats.bounds(stored[0]["week"])[1]
+            missed = []
+            for _ in range(MAX_CATCHUP[k]):
+                if stats.bounds(p)[1] <= newest:
+                    break
+                missed.append(p)
+                p = stats.previous(p)
+            candidates.extend(reversed(missed))
+        candidates.append(latest)
+    today = now.date()
+    for (pid,) in db.execute("SELECT week FROM report_failures ORDER BY failed_at"):
+        if _of_kind(pid, None) and stats.bounds(pid)[2] <= today:
+            candidates.append(pid)
+    return [pid for pid in dict.fromkeys(candidates) if not exists(db, pid) and has_data(stats.summary(db, pid))]
 
 
 def get(db, week):
