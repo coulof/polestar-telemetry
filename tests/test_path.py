@@ -115,3 +115,12 @@ def test_places_do_not_count_time_before_the_first_data():
     now = pd.Timestamp("2026-11-10 12:00", tz="UTC")
     table = path.places_table(t, now, 30, first_seen=pos["time"].min())
     assert table["time there (h)"].sum() == 4                     # 07:00-08:00 and 08:30-12:00, not 30 days
+
+
+def test_trail_figure_hides_slider_current_value():
+    df = loc([("2026-11-10 07:00", *HOME), ("2026-11-10 09:00", *FAR)])
+    pos, places, _ = path.label_positions(df, CFG)
+    t = path.stops(trips([("2026-11-10 08:00", "2026-11-10 08:30", 20.0)]), pos)
+    days = [pd.Timestamp("2026-11-10", tz="UTC")]
+    fig = path.trail_figure(places, t, days)
+    assert fig.layout.sliders[0].currentvalue.visible is False
