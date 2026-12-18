@@ -70,6 +70,15 @@ def test_cheapest_price_and_next_cheaper_start():
     assert config.next_cheaper_start({"price_per_kwh": 0.3}, noon) is None
 
 
+def test_next_cheaper_start_peak_and_day_boundaries():
+    peak = {"price_per_kwh": 0.20, "tariff": [{"from": "17:00", "to": "20:00", "price_per_kwh": 0.45}]}
+    assert config.next_cheaper_start(peak, dt.datetime(2026, 11, 11, 18, 30)) == dt.datetime(2026, 11, 11, 20, 0)
+    assert config.next_cheaper_start(peak, dt.datetime(2026, 11, 11, 16, 0)) is None
+    weekday = {"price_per_kwh": 0.20, "tariff": [{"from": "08:00", "to": "08:00", "days": ["mon", "tue", "wed", "thu", "fri"], "price_per_kwh": 0.40}]}
+    assert config.next_cheaper_start(weekday, dt.datetime(2026, 11, 13, 21, 0)) == dt.datetime(2026, 11, 14, 0, 0)
+    assert config.next_cheaper_start(weekday, dt.datetime(2026, 11, 12, 21, 0)) is None
+
+
 def test_saving_is_peak_cost_minus_cheapest_cost():
     cfg = {"timezone": "Europe/Paris", "default_price": None, "locations": [
         {"name": "Home", "lat": 50.0, "lon": 3.0, "radius_m": 100, "price_per_kwh": 0.25,
@@ -142,3 +151,21 @@ def test_session_fee_is_added_once_and_does_not_change_saving():
     assert abs(out.loc[0, "cost"] - (6 * 0.25 + 18 * 0.15 + 6.0)) < 0.01
     assert abs(out.loc[0, "saving"] - 6 * (0.25 - 0.15)) < 0.01
     assert out.loc[0, "fee"] == 6.0 and abs(out.loc[0, "price_per_kwh"] - 4.2 / 24) < 0.001   # energy price only
+
+
+def test_latest_payload_isolates_vins(tmp_path, monkeypatch):
+    from polestar import collect
+
+    monkeypatch.setenv("CONFIG_PATH", str(tmp_path / "none.toml"))
+    monkeypatch.delenv("POLESTAR_VIN", raising=False)
+    db = collect.connect(str(tmp_path / "t.db"))
+    assert charging.latest_payload(db, "ampLimit") is None
+
+    vin_a, vin_b = "TESTVINA000000001", "TESTVINB000000002"
+    collect.store(db, vin_a, "ampLimit", {"timestamp": {"seconds": 100}, "metaEventId": "a1", "ampLimit": {"ampLimit": 16}})
+    collect.store(db, vin_b, "ampLimit", {"timestamp": {"seconds": 200}, "metaEventId": "b1", "ampLimit": {"ampLimit": 32}})
+    db.commit()
+    assert charging.amp_limit(charging.latest_payload(db, "ampLimit")) == 16
+    assert charging.amp_limit(charging.latest_payload(db, "ampLimit", vin=vin_b)) == 32
+    monkeypatch.setenv("POLESTAR_VIN", vin_b)
+    assert charging.amp_limit(charging.latest_payload(db, "ampLimit")) == 32
