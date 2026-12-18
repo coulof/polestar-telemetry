@@ -241,6 +241,16 @@ def test_place_labels_need_the_admin_password_then_can_be_set_and_removed(app, d
         assert place_labels.load(db) == {}
 
 
+def test_negative_tariff_cost_clamps_manual_input_to_zero(app, tmp_path, monkeypatch):
+    cfg = tmp_path / "neg.toml"
+    cfg.write_text('timezone = "Europe/Stockholm"\n[pricing]\ndefault_price_per_kwh = -0.10\n')
+    monkeypatch.setenv("CONFIG_PATH", str(cfg))
+    at = unlock(app.run())
+    assert not at.exception
+    assert any("€-" in c.value for c in at.caption)
+    assert next(n for n in at.number_input if n.label == "Total paid (€)").value == 0.0
+
+
 def test_air_tab_with_aqi_only_readings_renders_cleanly(app, tmp_path, monkeypatch):
     path = str(tmp_path / "aqi_only.db")
     now = int(time.time()) - 120
