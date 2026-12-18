@@ -29,4 +29,4 @@ RUN faketime -f "$DEMO_NOW" python demo/make_demo_db.py /seed/demo.db
 ENV DEMO_NOW=$DEMO_NOW FAKETIME_DONT_FAKE_MONOTONIC=1 POLESTAR_DEMO=1
 EXPOSE 8501
 # SQLite (WAL) needs a writable directory: copy the seed DB to /tmp (a tmpfs when the root fs is read-only).
-CMD ["sh", "-c", "cp /seed/demo.db /tmp/demo.db && FAKETIME=\"$DEMO_NOW\" LD_PRELOAD=/usr/lib/x86_64-linux-gnu/faketime/libfaketime.so.1 exec streamlit run app.py --server.address=0.0.0.0 --server.port=8501 --server.headless=true --browser.gatherUsageStats=false"]
+CMD ["sh", "-c", "cp /seed/demo.db /tmp/demo.db && exec faketime -f \"$DEMO_NOW\" streamlit run app.py --server.address=0.0.0.0 --server.port=8501 --server.headless=true --browser.gatherUsageStats=false"]

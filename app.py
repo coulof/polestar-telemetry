@@ -1,5 +1,6 @@
 """Streamlit dashboard over data/telemetry.db. Run: mise run app"""
 import json
+import math
 import os
 from contextlib import closing
 from zoneinfo import ZoneInfo
@@ -25,7 +26,7 @@ if admin.configured("viewer") and not admin.unlocked(st.session_state, scope="vi
     _, mid, _ = st.columns([1, 2, 1])
     with mid, st.form("login"):
         st.subheader("Polestar telemetry")
-        pw = st.text_input("Password", type="password")
+        pw = st.text_input("Password", type="password", max_chars=admin.MAX_PASSWORD_BYTES)
         if st.form_submit_button("Sign in", width="stretch"):
             problem = admin.unlock(st.session_state, pw, scope="viewer")
             if problem:
@@ -52,28 +53,30 @@ def battery_kwh():
 
 
 @st.cache_data(ttl=60)
-def load_all(path, vin=None):
+def load_all(path, tz, vin=None):
     with closing(connect(path)) as db:
         v = config.resolve_vin(db, vin)
         data = {d: derive.load(db, d, vin=v) for d in DOMAINS}
         counts = dict(db.execute("SELECT domain, COUNT(*) FROM snapshots WHERE vin = ? GROUP BY 1", (v,)).fetchall()) if v else {}
     for df in data.values():
         if not df.empty:
-            df["time"] = df["time"].dt.tz_convert(LOCAL_TZ)
+            df["time"] = df["time"].dt.tz_convert(tz)
     return data, counts
 
 
 @st.fragment(run_every=60)
 def now_tab():
+    if admin.configured("viewer") and not admin.unlocked(st.session_state, scope="viewer"):
+        st.rerun(scope="app")
     cfg = config.load()
-    data, _ = load_all(DB_PATH, vin=cfg["vin"])
+    data, _ = load_all(DB_PATH, tz=cfg["timezone"], vin=cfg["vin"])
     battery, location = data["battery"], data["location"]
     if battery.empty:
         empty("No battery data yet.")
         return
     b = battery.iloc[-1]
     charging = b.get("chargingStatusV2") in CHARGING_STATES
-    now = pd.Timestamp.now(tz=LOCAL_TZ)
+    now = pd.Timestamp.now(tz=cfg["timezone"])
     avail = data["availability"]
     driving = (not avail.empty) and avail.iloc[-1].get("usageMode") in insights.DRIVING_MODES
 
@@ -156,7 +159,7 @@ if not os.path.exists(DB_PATH):
     st.error(f"No database at {DB_PATH}. Run `mise run collect` first.")
     st.stop()
 
-data, counts = load_all(DB_PATH, vin=config.load()["vin"])
+data, counts = load_all(DB_PATH, tz=LOCAL_TZ.key, vin=config.load()["vin"])
 battery, odometer, location = data["battery"], data["odometer"], data["location"]
 
 now_local = pd.Timestamp.now(tz=LOCAL_TZ)
@@ -168,10 +171,9 @@ if period_days:
 else:
     battery_v = battery
 
-trip_table = derive.trips(odometer, battery, availability=data["availability"], battery_kwh=battery_kwh())
+all_trips = derive.trips(odometer, battery, availability=data["availability"], battery_kwh=battery_kwh())
 sessions = derive.charge_sessions(battery, battery_kwh())
-if period_days and not trip_table.empty:
-    trip_table = trip_table[trip_table["start"] >= cutoff]
+trip_table = all_trips[all_trips["start"] >= cutoff] if period_days and not all_trips.empty else all_trips
 if period_days and not sessions.empty:
     sessions = sessions[sessions["start"] >= cutoff]
 sessions = derive.price_sessions(sessions, location, config.load(), battery, manual=manual_costs(), locations=manual_locations())
@@ -322,7 +324,7 @@ with tab_charge:
                 st.caption(":material/lock: Editing is off. Set `ADMIN_PASSWORD` in `.env` and restart to enable it.")
             elif not admin.unlocked(st.session_state):
                 with st.form("admin_unlock", clear_on_submit=True, border=False):
-                    pw = st.text_input("Admin password", type="password")
+                    pw = st.text_input("Admin password", type="password", max_chars=admin.MAX_PASSWORD_BYTES)
                     if st.form_submit_button("Unlock"):
                         problem = admin.unlock(st.session_state, pw)
                         if problem:
@@ -360,7 +362,7 @@ with tab_charge:
                     st.rerun()
                 c1, c2, c3 = st.columns([2, 1, 1], vertical_alignment="bottom")
                 amount = c1.number_input("Total paid (€)", min_value=0.0, step=0.5, format="%.2f", key=f"cost_{sk}",
-                                         value=float(s["cost"]) if pd.notna(s["cost"]) else 0.0,
+                                         value=max(0.0, float(s["cost"])) if pd.notna(s["cost"]) and math.isfinite(s["cost"]) else 0.0,
                                          help="What you actually paid for this session, fees included. It replaces the estimate here and in the weekly report.")
                 if c2.button("Save", key=f"save_{sk}", width="stretch") and admin.unlocked(st.session_state):
                     with closing(connect(DB_PATH)) as wdb:
@@ -415,7 +417,7 @@ with tab_batt:
                           line_width=0, layer="below")
         st.plotly_chart(fig, width="stretch")
         st.caption("Shaded green: charging sessions.")
-        drain = derive.idle_drain(battery_v, trip_table)
+        drain = derive.idle_drain(battery_v, all_trips)
         if drain.empty:
             empty("No parked drain measured yet (needs consecutive readings while parked and not charging).")
         else:
@@ -509,11 +511,11 @@ with tab_air:
             c[3].metric("Cycle valid", "Yes" if last["cycle_valid"] else "No", border=True)
         st.caption(f"Last reading {last['time']:%d %b %H:%M}. {len(air)} reading(s) stored. The car measures only now and then, "
                    "so these are spot readings, not a continuous record.")
-        if len(air_v) < 2:
+        pm = air_v.dropna(subset=["pm25"])
+        if len(pm) < 2:
             empty("Trends appear once a few readings are stored (the car reports after each measurement).",
                   ":material/hourglass_empty:")
         else:
-            pm = air_v.dropna(subset=["pm25"])
             fig = line_chart(pm, "time", "pm25", "PM2.5 readings", "PM2.5", mode="markers")
             fig.update_traces(hovertemplate="%{x|%d %b %H:%M}<br>%{y:.0f} PM2.5<extra></extra>",   # ring keeps stacked dots apart
                               marker=dict(opacity=0.85, line=dict(width=2, color=theme.palette()["surface"])))
@@ -522,7 +524,7 @@ with tab_air:
                 fig.update_xaxes(range=xrange)
             st.plotly_chart(fig, width="stretch")
         daily = derive.air_daily(air_v, LOCAL_TZ)
-        if len(daily) >= 2:
+        if daily["pm25_max"].notna().sum() >= 2:
             st.plotly_chart(views.air_daily_chart(daily, cfg_a, xrange), width="stretch")
         if not daily.empty:
             st.subheader("Daily summary")

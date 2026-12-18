@@ -16,7 +16,7 @@ WorkingDirectory=%h/src/polestar-telemetry
 Environment=BIND_ADDR=127.0.0.1
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 # Wait until some interface holds BIND_ADDR (a private-network address may come up after boot).
-ExecStartPre=/bin/sh -c 'for i in $(seq 1 60); do ip -4 -o addr show | grep -q " $BIND_ADDR/" && exit 0; sleep 2; done; echo "$BIND_ADDR not up" >&2; exit 1'
+ExecStartPre=/bin/sh -c 'case "$BIND_ADDR" in 0.0.0.0|::) exit 0;; esac; for i in $(seq 1 60); do ip -o addr show | grep -Fq " $BIND_ADDR/" && exit 0; sleep 2; done; echo "$BIND_ADDR not up" >&2; exit 1'
 ExecStart=%h/.local/bin/podman-compose up -d
 ExecStop=%h/.local/bin/podman-compose down
 TimeoutStartSec=300
