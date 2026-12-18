@@ -12,6 +12,7 @@ FAKE_PODMAN = r"""#!/usr/bin/env bash
 echo "podman $*" >> "$LOG"
 [ "${PODMAN_FAIL:-}" = 1 ] && exit 1
 case "$*" in
+  cp\ *) [ "${PODMAN_CP_FAIL:-}" = 1 ] && exit 1; printf sqlite > "$3" ;;
   *--due*) printf '2026-W20\n2026-10\n' ;;
   *--ungraded*) echo "${UNGRADED:-}" ;;
   *--judge-prompt*) echo "JUDGE ${@: -1}" ;;
@@ -131,6 +132,25 @@ def test_a_notification_never_carries_database_content(env):
 def test_backup_failure_notifies(env, tmp_path):
     r, log = env("backup.sh", str(tmp_path / "dest"), NOTIFY_URL="https://ntfy.test/topic", PODMAN_FAIL="1")
     assert r.returncode != 0 and "Polestar backup failed" in log and "https://ntfy.test/topic" in log
+
+
+def test_backup_cp_failure_cleans_up_and_notifies(env, tmp_path):
+    r, log = env("backup.sh", str(tmp_path / "dest"), NOTIFY_URL="https://ntfy.test/topic", PODMAN_CP_FAIL="1")
+    assert r.returncode != 0 and log.count("Title: Polestar backup failed") == 1 and "rm -f /tmp/backup.db" in log
+
+
+def test_backup_hardens_temp_db_and_handles_spaces_in_dest(env, tmp_path):
+    dest = tmp_path / "my backups"
+    dest.mkdir()
+    for i in (1, 2, 3):
+        p = dest / f"telemetry-2020010{i}-0000.db.gz"
+        p.write_bytes(b"old")
+        os.utime(p, (1000 + i, 1000 + i))
+    r, log = env("backup.sh", str(dest), KEEP="2")
+    kept = sorted(p.name for p in dest.glob("telemetry-*.db.gz"))
+    assert r.returncode == 0 and "(2 kept)" in r.stdout
+    assert len(kept) == 2 and kept[0] == "telemetry-20200103-0000.db.gz"
+    assert "os.umask(0o077)" in log and "s.close()" in log and "d.close()" in log and "rm -f /tmp/backup.db" in log
 
 
 HB = "https://hc.test/uuid"
