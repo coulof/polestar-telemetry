@@ -130,3 +130,12 @@ def test_label_positions_matches_wider_location_when_closer_location_has_smaller
     assert config.match(cfg, *point)["name"] == "Campus"
     assert list(pos["place"]) == ["Campus"]
     assert places == {"Campus": campus}
+
+
+def test_trail_figure_hides_slider_current_value():
+    df = loc([("2026-11-10 07:00", *HOME), ("2026-11-10 09:00", *FAR)])
+    pos, places, _ = path.label_positions(df, CFG)
+    t = path.stops(trips([("2026-11-10 08:00", "2026-11-10 08:30", 20.0)]), pos)
+    days = [pd.Timestamp("2026-11-10", tz="UTC")]
+    fig = path.trail_figure(places, t, days)
+    assert fig.layout.sliders[0].currentvalue.visible is False

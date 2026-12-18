@@ -204,7 +204,8 @@ def trail_figure(places, trips, days, zoom="Follow"):
         map=dict(style="carto-darkmatter-nolabels" if dark else "carto-positron-nolabels",   # our place names are the only text
                  center=last_view[0] if zoom == "Follow" else dict(lat=centre[0], lon=centre[1]) if zoom == "City" else all_view[0],
                  zoom=last_view[1] if zoom == "Follow" else 11 if zoom == "City" else all_view[1]),
-        sliders=[dict(active=last, steps=steps, x=0.03, len=0.97, y=0.0, pad=dict(t=48, b=0),   # its own row under Play / Pause currentvalue=dict(visible=False),
+        sliders=[dict(active=last, steps=steps, x=0.03, len=0.97, y=0.0, pad=dict(t=48, b=0),   # its own row under Play / Pause
+                      currentvalue=dict(visible=False),
                       bgcolor=p["grid"], activebgcolor=p["series"], bordercolor=p["grid"], tickcolor=p["muted"],
                       font=dict(color=p["muted"], size=11))],
         updatemenus=[dict(type="buttons", direction="left", x=0.0, y=0.0, xanchor="left", yanchor="top", pad=dict(t=8), showactive=False,
@@ -263,7 +264,7 @@ def edit_labels(seeds, saved, arrivals, db_path):
         st.caption(":material/lock: Editing is off. Set `ADMIN_PASSWORD` in `.env` and restart to enable it.")
     elif not admin.unlocked(st.session_state):
         with st.form("admin_unlock_path", clear_on_submit=True, border=False):
-            pw = st.text_input("Admin password", type="password", key="admin_pw_path")
+            pw = st.text_input("Admin password", type="password", key="admin_pw_path", max_chars=admin.MAX_PASSWORD_BYTES)
             if st.form_submit_button("Unlock"):
                 problem = admin.unlock(st.session_state, pw)
                 if problem:
