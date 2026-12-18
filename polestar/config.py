@@ -22,6 +22,7 @@ def load(path=None):
     poll = {**DEFAULTS, **raw.get("poll", {})}
     tz = raw.get("timezone") or raw.get("report", {}).get("timezone") or REPORT_DEFAULTS["timezone"]
     return {
+        "vin": (os.environ.get("POLESTAR_VIN") or raw.get("vin") or "").strip() or None,
         "timezone": tz,
         "interval": int(poll["interval"]),
         "interval_active": int(poll["interval_active"]),
@@ -35,6 +36,15 @@ def load(path=None):
             {"radius_m": DEFAULTS["radius_m"], **loc} for loc in raw.get("location", [])
         ],
     }
+
+
+def resolve_vin(db, vin=None):
+    """Explicit vin, else configured vin (`POLESTAR_VIN` / `config.toml`), else the first VIN in `snapshots`."""
+    v = vin or load()["vin"]
+    if v:
+        return v
+    row = db.execute("SELECT vin FROM snapshots ORDER BY vin LIMIT 1").fetchone()
+    return row[0] if row else None
 
 
 def _distance_m(lat1, lon1, lat2, lon2):

@@ -113,6 +113,7 @@ mise run app                        # dashboard on http://localhost:8501
 3. Optional import of HV battery SoH and cell data from `request_rvdc` exports (the export files and UDS format are documented in [Data exports](docs/data-export.md)).
 4. Saved charge locations: the API endpoint exists but returns 404 for this car, so there is nothing to import yet.
 5. A step-by-step guide to getting API access, with portal screenshots: the links and values are documented under Credentials, but the portal's own screens (registering, creating the credential, where each value is shown) are not described yet.
+6. Full multi-VIN support: vehicle selector in the dashboard and per-VIN reports and manual costs (today `vin` / `POLESTAR_VIN` isolates one car).
 
 ## License
 

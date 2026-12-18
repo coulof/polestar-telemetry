@@ -53,10 +53,11 @@ def battery_kwh():
 
 
 @st.cache_data(ttl=60)
-def load_all(path, tz):
+def load_all(path, tz, vin=None):
     with closing(connect(path)) as db:
-        data = {d: derive.load(db, d) for d in DOMAINS}
-        counts = dict(db.execute("SELECT domain, COUNT(*) FROM snapshots GROUP BY 1").fetchall())
+        v = config.resolve_vin(db, vin)
+        data = {d: derive.load(db, d, vin=v) for d in DOMAINS}
+        counts = dict(db.execute("SELECT domain, COUNT(*) FROM snapshots WHERE vin = ? GROUP BY 1", (v,)).fetchall()) if v else {}
     for df in data.values():
         if not df.empty:
             df["time"] = df["time"].dt.tz_convert(tz)
@@ -68,7 +69,7 @@ def now_tab():
     if admin.configured("viewer") and not admin.unlocked(st.session_state, scope="viewer"):
         st.rerun(scope="app")
     cfg = config.load()
-    data, _ = load_all(DB_PATH, cfg["timezone"])
+    data, _ = load_all(DB_PATH, tz=cfg["timezone"], vin=cfg["vin"])
     battery, location = data["battery"], data["location"]
     if battery.empty:
         empty("No battery data yet.")
@@ -158,7 +159,7 @@ if not os.path.exists(DB_PATH):
     st.error(f"No database at {DB_PATH}. Run `mise run collect` first.")
     st.stop()
 
-data, counts = load_all(DB_PATH, LOCAL_TZ.key)
+data, counts = load_all(DB_PATH, tz=LOCAL_TZ.key, vin=config.load()["vin"])
 battery, odometer, location = data["battery"], data["odometer"], data["location"]
 
 now_local = pd.Timestamp.now(tz=LOCAL_TZ)
@@ -546,10 +547,10 @@ with tab_data:
     domain = st.selectbox("Latest raw payload", DOMAINS)
     if not data[domain].empty:
         with closing(connect(DB_PATH)) as ddb:
-            raw = json.loads(ddb.execute(
-                "SELECT payload FROM snapshots WHERE domain=? ORDER BY ts DESC LIMIT 1", (domain,)).fetchone()[0])
-        raw.pop("vin", None)
-        st.json(raw)
+            raw = charging.latest_payload(ddb, domain)
+        if raw is not None:
+            raw.pop("vin", None)
+            st.json(raw)
 
 if MOCK:
     from polestar import mock_compare

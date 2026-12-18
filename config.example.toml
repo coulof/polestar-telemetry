@@ -1,6 +1,7 @@
 # Copy to config.toml (gitignored) and adjust. Re-read on every poll: no restart needed.
 # Override path with CONFIG_PATH; `--interval` / `--interval-active` on the collector win over this file.
 
+# vin = "..."                 # optional: pick one car when the account has more than one (or set POLESTAR_VIN)
 # timezone = "Europe/Paris"   # for time-of-use tariffs and weekly reports (default Europe/Paris)
 
 [poll]
