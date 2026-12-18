@@ -263,7 +263,7 @@ def edit_labels(seeds, saved, arrivals, db_path):
         st.caption(":material/lock: Editing is off. Set `ADMIN_PASSWORD` in `.env` and restart to enable it.")
     elif not admin.unlocked(st.session_state):
         with st.form("admin_unlock_path", clear_on_submit=True, border=False):
-            pw = st.text_input("Admin password", type="password", key="admin_pw_path")
+            pw = st.text_input("Admin password", type="password", key="admin_pw_path", max_chars=admin.MAX_PASSWORD_BYTES)
             if st.form_submit_button("Unlock"):
                 problem = admin.unlock(st.session_state, pw)
                 if problem:
