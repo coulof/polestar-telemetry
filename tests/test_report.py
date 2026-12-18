@@ -122,6 +122,13 @@ def test_failure_text_is_truncated(db):
     assert len(report.latest_failure(db)["error"]) == 300
 
 
+def test_record_failure_rejects_invalid_period_ids(db):
+    for bad in ("*", "bad", ""):
+        with pytest.raises(ValueError):
+            report.record_failure(db, bad, "some error")
+    assert db.execute("SELECT COUNT(*) FROM report_failures").fetchone()[0] == 0
+
+
 def test_cli_failed_reads_the_reason_from_stdin(db, tmp_path, monkeypatch):
     import io
     import sys
