@@ -241,6 +241,24 @@ def test_place_labels_need_the_admin_password_then_can_be_set_and_removed(app, d
         assert place_labels.load(db) == {}
 
 
+def test_timezone_change_refreshes_dashboard(app, demo_db, tmp_path, monkeypatch):
+    base = (Path(__file__).parent.parent / "demo" / "config.toml").read_text()
+    cfg = tmp_path / "config.toml"
+    cfg.write_text(base.replace('timezone = "Europe/Stockholm"', 'timezone = "UTC"'))
+    monkeypatch.setenv("CONFIG_PATH", str(cfg))
+    with collect.connect(demo_db) as db:
+        last = derive.load(db, "battery")["time"].iloc[-1]
+
+    at = app.run()
+    assert not at.exception and any(f"Last battery event {last:%d %b %H:%M}" in c.value for c in at.caption)
+
+    cfg.write_text(base.replace('timezone = "Europe/Stockholm"', 'timezone = "Asia/Tokyo"'))
+    at = app.run()
+    tokyo = last.tz_convert("Asia/Tokyo")
+    assert not at.exception and any(f"Last battery event {tokyo:%d %b %H:%M}" in c.value for c in at.caption)
+    assert not any(f"Last battery event {last:%d %b %H:%M}" in c.value for c in at.caption)
+
+
 def test_negative_tariff_cost_clamps_manual_input_to_zero(app, tmp_path, monkeypatch):
     cfg = tmp_path / "neg.toml"
     cfg.write_text('timezone = "Europe/Stockholm"\n[pricing]\ndefault_price_per_kwh = -0.10\n')

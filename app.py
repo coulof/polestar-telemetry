@@ -53,13 +53,13 @@ def battery_kwh():
 
 
 @st.cache_data(ttl=60)
-def load_all(path):
+def load_all(path, tz):
     with closing(connect(path)) as db:
         data = {d: derive.load(db, d) for d in DOMAINS}
         counts = dict(db.execute("SELECT domain, COUNT(*) FROM snapshots GROUP BY 1").fetchall())
     for df in data.values():
         if not df.empty:
-            df["time"] = df["time"].dt.tz_convert(LOCAL_TZ)
+            df["time"] = df["time"].dt.tz_convert(tz)
     return data, counts
 
 
@@ -67,15 +67,15 @@ def load_all(path):
 def now_tab():
     if admin.configured("viewer") and not admin.unlocked(st.session_state, scope="viewer"):
         st.rerun(scope="app")
-    data, _ = load_all(DB_PATH)
-    battery, location = data["battery"], data["location"]
     cfg = config.load()
+    data, _ = load_all(DB_PATH, cfg["timezone"])
+    battery, location = data["battery"], data["location"]
     if battery.empty:
         empty("No battery data yet.")
         return
     b = battery.iloc[-1]
     charging = b.get("chargingStatusV2") in CHARGING_STATES
-    now = pd.Timestamp.now(tz=LOCAL_TZ)
+    now = pd.Timestamp.now(tz=cfg["timezone"])
     avail = data["availability"]
     driving = (not avail.empty) and avail.iloc[-1].get("usageMode") in insights.DRIVING_MODES
 
@@ -158,7 +158,7 @@ if not os.path.exists(DB_PATH):
     st.error(f"No database at {DB_PATH}. Run `mise run collect` first.")
     st.stop()
 
-data, counts = load_all(DB_PATH)
+data, counts = load_all(DB_PATH, LOCAL_TZ.key)
 battery, odometer, location = data["battery"], data["odometer"], data["location"]
 
 now_local = pd.Timestamp.now(tz=LOCAL_TZ)
