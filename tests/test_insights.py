@@ -61,3 +61,13 @@ def test_activity_grid_keeps_the_state_with_more_minutes_and_handles_empty():
                         "end": [t("2026-05-12 10:40"), t("2026-05-12 10:50")], "state": ["Charging", "Driving"]})
     assert insights.activity_grid(seg, "UTC")["state"].tolist() == ["Charging"]
     assert insights.activity_grid(seg.iloc[0:0], "UTC").empty
+
+
+def test_activity_grid_dst_transitions():
+    t = lambda s: pd.Timestamp(s, tz="UTC")
+    seg = pd.DataFrame({"start": [t("2026-03-29 00:30"), t("2026-10-25 00:30")],
+                        "end": [t("2026-03-29 02:15"), t("2026-10-25 01:15")], "state": ["Driving", "Driving"]})
+    g = insights.activity_grid(seg, "Europe/Paris")
+    rows = {(str(r.date), r.hour, r.state): r.minutes for r in g.itertuples()}
+    assert rows == {("2026-03-29", 1, "Driving"): 30, ("2026-03-29", 3, "Driving"): 60, ("2026-03-29", 4, "Driving"): 15,
+                    ("2026-10-25", 2, "Driving"): 45}
