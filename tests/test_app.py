@@ -3,6 +3,8 @@ import time
 from pathlib import Path
 
 import pytest
+import streamlit as st
+import streamlit.testing.v1.local_script_runner as lsr
 from streamlit.testing.v1 import AppTest
 
 from demo import make_demo_db
@@ -204,6 +206,21 @@ def test_no_login_page_without_a_dashboard_password(app, monkeypatch):
     assert len(at.tabs) >= 7 and not [b for b in at.sidebar.button if b.label == "Sign out"]
 
 
+def test_now_fragment_gates_expired_viewer_session(app, monkeypatch):
+    monkeypatch.setenv("DASHBOARD_PASSWORD", "view")
+    app.session_state["viewer_until"] = time.time() + 60
+    at = app.run()
+    assert not at.exception and len(at.tabs) >= 7
+    frag_id = next(iter(at._fragment_storage._fragments))
+    at.session_state["viewer_until"] = time.time() - 10
+    st.cache_data.clear()
+    monkeypatch.setattr(derive, "load", lambda *_: pytest.fail("telemetry read while locked"))
+    orig = lsr.RerunData
+    monkeypatch.setattr(lsr, "RerunData", lambda *a, **kw: orig(*a, **kw, fragment_id_queue=[frag_id], is_fragment_scoped_rerun=True))
+    at.run()
+    assert not at.exception and len(at.tabs) == 0 and not at.metric and [t.label for t in at.text_input] == ["Password"]
+
+
 def test_place_labels_need_the_admin_password_then_can_be_set_and_removed(app, demo_db):
     at = app.run()
     assert not [b for b in at.button if b.label == "Save label"]                  # locked
@@ -222,3 +239,30 @@ def test_place_labels_need_the_admin_password_then_can_be_set_and_removed(app, d
     assert not at.exception
     with collect.connect(demo_db) as db:
         assert place_labels.load(db) == {}
+
+
+def test_negative_tariff_cost_clamps_manual_input_to_zero(app, tmp_path, monkeypatch):
+    cfg = tmp_path / "neg.toml"
+    cfg.write_text('timezone = "Europe/Stockholm"\n[pricing]\ndefault_price_per_kwh = -0.10\n')
+    monkeypatch.setenv("CONFIG_PATH", str(cfg))
+    at = unlock(app.run())
+    assert not at.exception
+    assert any("€-" in c.value for c in at.caption)
+    assert next(n for n in at.number_input if n.label == "Total paid (€)").value == 0.0
+
+
+def test_air_tab_with_aqi_only_readings_renders_cleanly(app, tmp_path, monkeypatch):
+    path = str(tmp_path / "aqi_only.db")
+    now = int(time.time()) - 120
+    with collect.connect(path) as db:
+        for days_back, aqi in ((1, 18), (0, 22)):
+            t = now - days_back * 86400
+            collect.store(db, make_demo_db.VIN, "preCleaning",
+                          {"timestamp": {"seconds": t}, "measuredAirQualityIndex": aqi, "measurementDate": {"seconds": t}})
+        db.commit()
+    monkeypatch.setattr(collect, "DB_PATH", path)
+    at = app.run()
+    assert not at.exception
+    assert any("Trends appear once a few readings are stored" in i.value for i in at.info)
+    assert any(m.label == "PM2.5" and m.value == "—" for m in at.metric)
+    assert any(m.label == "Car's air index" and m.value == "22" for m in at.metric)

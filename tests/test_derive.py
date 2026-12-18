@@ -1,3 +1,6 @@
+import datetime as dt
+from zoneinfo import ZoneInfo
+
 import pandas as pd
 
 from polestar import derive
@@ -69,6 +72,14 @@ def test_idle_drain_excludes_trips_and_charging():
     d = derive.idle_drain(b, trip)
     # 80->79 parked (1); 79->75 overlaps the trip (ignored); 75->74 parked (1)
     assert d["soc_lost_pct"].tolist() == [2]
+
+
+def test_idle_drain_buckets_dates_in_given_tz():
+    b = bat([15 * 60, 15 * 60 + 30], [80, 78])   # 23:00–23:30 UTC = 00:00–00:30 Europe/Paris
+    empty = pd.DataFrame(columns=["start", "end"])
+    assert derive.idle_drain(b, empty)["date"].tolist() == [dt.date(2026, 1, 1)]
+    paris = derive.idle_drain(b, empty, tz=ZoneInfo("Europe/Paris"))
+    assert paris["date"].tolist() == [dt.date(2026, 1, 2)] and paris["soc_lost_pct"].tolist() == [2]
 
 
 CFG = {
@@ -224,3 +235,19 @@ def test_battery_kwh_argument_scales_energy_without_touching_the_module_default(
 def test_derive_all_initializes_empty_db(tmp_path):
     t, s = derive.derive_all(str(tmp_path / "new" / "t.db"))
     assert t.empty and s.empty
+
+
+def test_trip_soc_end_ignores_charging_and_respects_bounds():
+    ch, idle, done = "CHARGING_STATUS_V2_CHARGING", "CHARGING_STATUS_V2_IDLE", "CHARGING_STATUS_V2_DONE"
+    o, a = odo([0, 20], [100_000, 120_000]), avail([0, 20], [DRIVE, STOP])
+    plugged_soon = derive.trips(o, bat([0, 20 - 1 / 6, 35, 70], [70, 65, 66, 85], [idle, idle, ch, ch]), availability=a)
+    assert plugged_soon.loc[0, "soc_start"] == 70 and plugged_soon.loc[0, "soc_end"] == 65 and plugged_soon.loc[0, "kwh"] > 0
+    idle_before_charge = derive.trips(o, bat([0, 15, 22, 35], [70, 66, 65, 80], [idle, idle, idle, ch]), availability=a)
+    assert idle_before_charge.loc[0, "soc_end"] == 65
+    charge_blocks_done = derive.trips(o, bat([0, 10, 23, 28], [70, 65, 67, 85], [idle, idle, ch, done]), availability=a)
+    assert charge_blocks_done.loc[0, "soc_end"] == 65
+    b = bat([0, 12, 25, 42], [70, 65, 64, 60])
+    b["time"] = b["time"].dt.tz_convert("Europe/Paris").astype("datetime64[us, Europe/Paris]")
+    two_legs = derive.trips(odo([0, 20, 24, 40], [100_000, 120_000, 120_000, 130_000]), b,
+                            availability=avail([0, 20, 24, 40], [DRIVE, STOP, DRIVE, STOP]))
+    assert two_legs["soc_end"].tolist() == [65.0, 60.0]
