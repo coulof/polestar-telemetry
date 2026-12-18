@@ -1,3 +1,6 @@
+import datetime as dt
+from zoneinfo import ZoneInfo
+
 import pandas as pd
 
 from polestar import derive
@@ -69,6 +72,14 @@ def test_idle_drain_excludes_trips_and_charging():
     d = derive.idle_drain(b, trip)
     # 80->79 parked (1); 79->75 overlaps the trip (ignored); 75->74 parked (1)
     assert d["soc_lost_pct"].tolist() == [2]
+
+
+def test_idle_drain_buckets_dates_in_given_tz():
+    b = bat([15 * 60, 15 * 60 + 30], [80, 78])   # 23:00–23:30 UTC = 00:00–00:30 Europe/Paris
+    empty = pd.DataFrame(columns=["start", "end"])
+    assert derive.idle_drain(b, empty)["date"].tolist() == [dt.date(2026, 1, 1)]
+    paris = derive.idle_drain(b, empty, tz=ZoneInfo("Europe/Paris"))
+    assert paris["date"].tolist() == [dt.date(2026, 1, 2)] and paris["soc_lost_pct"].tolist() == [2]
 
 
 CFG = {

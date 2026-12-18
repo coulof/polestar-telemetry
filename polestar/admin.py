@@ -9,6 +9,7 @@ Streamlit."""
 import getpass
 import hmac
 import os
+import threading
 import time
 
 from argon2 import PasswordHasher
@@ -19,16 +20,20 @@ UNLOCK_SECONDS = 15 * 60
 VIEWER_SECONDS = 12 * 3600
 MAX_FAILS = 5
 LOCK_SECONDS = 60
+MAX_PASSWORD_BYTES = 256
 SCOPES = {   # scope -> (environment variable, session key, session length in seconds, name in messages)
     "admin": ("ADMIN_PASSWORD", KEY, UNLOCK_SECONDS, "admin"),
     "viewer": ("DASHBOARD_PASSWORD", "viewer_until", VIEWER_SECONDS, "dashboard"),
 }
 HASHER = PasswordHasher()
-_fails = []     # times of recent wrong passwords, shared by every session and scope of this process
+_fails = {}   # scope -> times of recent wrong passwords, shared by every session of this process
+_lock = threading.Lock()
 
 
 def matches(password, stored):
     """Check a guess against the stored value: an Argon2 hash (`$argon2...`) or, for older setups, plain text."""
+    if not isinstance(password, str) or len(password.encode()) > MAX_PASSWORD_BYTES:
+        return False
     if stored.startswith("$argon2"):
         try:
             return HASHER.verify(stored, password)
@@ -55,15 +60,17 @@ def unlock(state, password, now=None, scope="admin"):
     now = time.time() if now is None else now
     if not configured(scope):
         return f"No {name} password is set."
-    _fails[:] = [t for t in _fails if now - t < LOCK_SECONDS]
-    if len(_fails) >= MAX_FAILS:
-        return f"Too many wrong attempts. Try again in {int(LOCK_SECONDS - (now - _fails[0])) + 1} s."
-    if not matches(password, os.environ[env]):
-        _fails.append(now)
-        return "Wrong password."
-    _fails.clear()
-    state[key] = now + seconds
-    return None
+    with _lock:
+        fails = _fails.setdefault(scope, [])
+        fails[:] = [t for t in fails if now - t < LOCK_SECONDS]
+        if len(fails) >= MAX_FAILS:
+            return f"Too many wrong attempts. Try again in {int(LOCK_SECONDS - (now - fails[0])) + 1} s."
+        if not matches(password, os.environ[env]):
+            fails.append(now)
+            return "Wrong password."
+        fails.clear()
+        state[key] = now + seconds
+        return None
 
 
 if __name__ == "__main__":      # python -m polestar.admin: prints the hash to put in .env

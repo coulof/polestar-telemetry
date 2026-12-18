@@ -25,7 +25,7 @@ if admin.configured("viewer") and not admin.unlocked(st.session_state, scope="vi
     _, mid, _ = st.columns([1, 2, 1])
     with mid, st.form("login"):
         st.subheader("Polestar telemetry")
-        pw = st.text_input("Password", type="password")
+        pw = st.text_input("Password", type="password", max_chars=admin.MAX_PASSWORD_BYTES)
         if st.form_submit_button("Sign in", width="stretch"):
             problem = admin.unlock(st.session_state, pw, scope="viewer")
             if problem:
@@ -64,6 +64,8 @@ def load_all(path):
 
 @st.fragment(run_every=60)
 def now_tab():
+    if admin.configured("viewer") and not admin.unlocked(st.session_state, scope="viewer"):
+        st.rerun(scope="app")
     data, _ = load_all(DB_PATH)
     battery, location = data["battery"], data["location"]
     cfg = config.load()
@@ -167,10 +169,9 @@ if period_days:
 else:
     battery_v = battery
 
-trip_table = derive.trips(odometer, battery, availability=data["availability"], battery_kwh=battery_kwh())
+all_trips = derive.trips(odometer, battery, availability=data["availability"], battery_kwh=battery_kwh())
 sessions = derive.charge_sessions(battery, battery_kwh())
-if period_days and not trip_table.empty:
-    trip_table = trip_table[trip_table["start"] >= cutoff]
+trip_table = all_trips[all_trips["start"] >= cutoff] if period_days and not all_trips.empty else all_trips
 if period_days and not sessions.empty:
     sessions = sessions[sessions["start"] >= cutoff]
 sessions = derive.price_sessions(sessions, location, config.load(), battery, manual=manual_costs(), locations=manual_locations())
@@ -321,7 +322,7 @@ with tab_charge:
                 st.caption(":material/lock: Editing is off. Set `ADMIN_PASSWORD` in `.env` and restart to enable it.")
             elif not admin.unlocked(st.session_state):
                 with st.form("admin_unlock", clear_on_submit=True, border=False):
-                    pw = st.text_input("Admin password", type="password")
+                    pw = st.text_input("Admin password", type="password", max_chars=admin.MAX_PASSWORD_BYTES)
                     if st.form_submit_button("Unlock"):
                         problem = admin.unlock(st.session_state, pw)
                         if problem:
@@ -414,7 +415,7 @@ with tab_batt:
                           line_width=0, layer="below")
         st.plotly_chart(fig, width="stretch")
         st.caption("Shaded green: charging sessions.")
-        drain = derive.idle_drain(battery_v, trip_table)
+        drain = derive.idle_drain(battery_v, all_trips)
         if drain.empty:
             empty("No parked drain measured yet (needs consecutive readings while parked and not charging).")
         else:
@@ -508,11 +509,11 @@ with tab_air:
             c[3].metric("Cycle valid", "Yes" if last["cycle_valid"] else "No", border=True)
         st.caption(f"Last reading {last['time']:%d %b %H:%M}. {len(air)} reading(s) stored. The car measures only now and then, "
                    "so these are spot readings, not a continuous record.")
-        if len(air_v) < 2:
+        pm = air_v.dropna(subset=["pm25"])
+        if len(pm) < 2:
             empty("Trends appear once a few readings are stored (the car reports after each measurement).",
                   ":material/hourglass_empty:")
         else:
-            pm = air_v.dropna(subset=["pm25"])
             fig = line_chart(pm, "time", "pm25", "PM2.5 readings", "PM2.5", mode="markers")
             fig.update_traces(hovertemplate="%{x|%d %b %H:%M}<br>%{y:.0f} PM2.5<extra></extra>",   # ring keeps stacked dots apart
                               marker=dict(opacity=0.85, line=dict(width=2, color=theme.palette()["surface"])))
@@ -521,7 +522,7 @@ with tab_air:
                 fig.update_xaxes(range=xrange)
             st.plotly_chart(fig, width="stretch")
         daily = derive.air_daily(air_v, LOCAL_TZ)
-        if len(daily) >= 2:
+        if daily["pm25_max"].notna().sum() >= 2:
             st.plotly_chart(views.air_daily_chart(daily, cfg_a, xrange), width="stretch")
         if not daily.empty:
             st.subheader("Daily summary")
