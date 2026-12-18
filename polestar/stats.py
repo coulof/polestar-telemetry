@@ -5,13 +5,13 @@ import argparse
 import datetime as dt
 import json
 import re
-import sqlite3
+from contextlib import closing
 from zoneinfo import ZoneInfo
 
 import pandas as pd
 
 from . import charging, config, costs, derive, insights
-from .collect import DB_PATH
+from .collect import DB_PATH, connect
 
 
 def week_id(day):
@@ -34,15 +34,14 @@ _PATTERNS = {"week": r"\d{4}-W\d{2}", "month": r"\d{4}-\d{2}", "quarter": r"\d{4
 
 
 def kind_of(pid):
-    for kind, pat in _PATTERNS.items():
-        if re.fullmatch(pat, pid):
-            return kind
-    raise ValueError(f"not a period id: {pid!r}")
+    return bounds(pid)[0]
 
 
 def bounds(pid):
     """(kind, first local day, first day after the period) for a period id."""
-    kind = kind_of(pid)
+    kind = next((k for k, pat in _PATTERNS.items() if re.fullmatch(pat, pid)), None)
+    if kind is None:
+        raise ValueError(f"not a period id: {pid!r}")
     if kind == "week":
         start = week_start(pid)
         return kind, start, start + dt.timedelta(days=7)
@@ -218,7 +217,8 @@ def main():
     args = ap.parse_args()
     tz = ZoneInfo(config.load()["report"]["timezone"])
     pid = last_full_week(dt.datetime.now(tz)) if args.period == "last" else args.period
-    print(json.dumps(summary(sqlite3.connect(DB_PATH), pid), indent=2))
+    with closing(connect(DB_PATH)) as db:
+        print(json.dumps(summary(db, pid), indent=2))
 
 
 if __name__ == "__main__":

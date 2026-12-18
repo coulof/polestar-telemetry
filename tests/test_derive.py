@@ -232,6 +232,11 @@ def test_battery_kwh_argument_scales_energy_without_touching_the_module_default(
     assert derive.BATTERY_KWH == default
 
 
+def test_derive_all_initializes_empty_db(tmp_path):
+    t, s = derive.derive_all(str(tmp_path / "new" / "t.db"))
+    assert t.empty and s.empty
+
+
 def test_trip_soc_end_ignores_charging_and_respects_bounds():
     ch, idle, done = "CHARGING_STATUS_V2_CHARGING", "CHARGING_STATUS_V2_IDLE", "CHARGING_STATUS_V2_DONE"
     o, a = odo([0, 20], [100_000, 120_000]), avail([0, 20], [DRIVE, STOP])
