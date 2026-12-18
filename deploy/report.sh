@@ -57,10 +57,8 @@ fi
 
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 status=0
-for id in $IDS; do
-  one "$id" || status=1
-done
+while IFS= read -r id; do [ -z "$id" ] || one "$id" || status=1; done <<< "$IDS"
 if [ -z "${1:-}" ]; then                     # catch up on reports that were never graded (or whose grading failed)
-  for id in $(in_c -m polestar.report --ungraded); do grade "$id"; done
+  while IFS= read -r id; do [ -z "$id" ] || grade "$id"; done < <(in_c -m polestar.report --ungraded)
 fi
 exit "$status"
