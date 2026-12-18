@@ -104,4 +104,4 @@ run = "podman-compose -f demo/compose.yml logs -f"
 
 [tasks."demo:tunnel"]
 description = "Run the Cloudflare Tunnel polestar-demo on the host (ingress is set in the Zero Trust dashboard)"
-run = "npx wrangler tunnel run 652adbb9-3791-462f-b856-c33a037c292a"
+run = "wrangler tunnel run 652adbb9-3791-462f-b856-c33a037c292a"
