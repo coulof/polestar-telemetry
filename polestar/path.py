@@ -13,7 +13,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-from . import admin, place_labels, theme
+from . import admin, config, place_labels, theme
 from .collect import connect
 from .views import empty, rgba, table
 
@@ -46,8 +46,8 @@ def label_positions(location, cfg, saved=None):
     named = cfg.get("locations", [])
     clusters, labels = [], []           # cluster: [lat_sum, lon_sum, count]
     for r in pos.itertuples(index=False):
-        near = min(named, key=lambda x: haversine_m(r.lat, r.lon, x["lat"], x["lon"]), default=None)
-        if near is not None and haversine_m(r.lat, r.lon, near["lat"], near["lon"]) <= near.get("radius_m", 100):
+        near = config.match(cfg, r.lat, r.lon)
+        if near is not None:
             labels.append(("named", near["name"]))
             continue
         for i, c in enumerate(clusters):

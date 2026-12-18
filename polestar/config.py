@@ -48,9 +48,9 @@ def match(cfg, lat, lon):
     if lat is None or lon is None or lat != lat or lon != lon:
         return None
     best = None
-    for loc in cfg["locations"]:
+    for loc in cfg.get("locations", []):
         d = _distance_m(lat, lon, loc["lat"], loc["lon"])
-        if d <= loc["radius_m"] and (best is None or d < best[0]):
+        if d <= loc.get("radius_m", DEFAULTS["radius_m"]) and (best is None or d < best[0]):
             best = (d, loc)
     return best[1] if best else None
 
