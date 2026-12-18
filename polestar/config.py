@@ -22,6 +22,7 @@ def load(path=None):
     poll = {**DEFAULTS, **raw.get("poll", {})}
     tz = raw.get("timezone") or raw.get("report", {}).get("timezone") or REPORT_DEFAULTS["timezone"]
     return {
+        "vin": (os.environ.get("POLESTAR_VIN") or raw.get("vin") or "").strip() or None,
         "timezone": tz,
         "interval": int(poll["interval"]),
         "interval_active": int(poll["interval_active"]),
@@ -37,6 +38,15 @@ def load(path=None):
     }
 
 
+def resolve_vin(db, vin=None):
+    """Explicit vin, else configured vin (`POLESTAR_VIN` / `config.toml`), else the first VIN in `snapshots`."""
+    v = vin or load()["vin"]
+    if v:
+        return v
+    row = db.execute("SELECT vin FROM snapshots ORDER BY vin LIMIT 1").fetchone()
+    return row[0] if row else None
+
+
 def _distance_m(lat1, lon1, lat2, lon2):
     p1, p2 = math.radians(lat1), math.radians(lat2)
     a = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
@@ -48,9 +58,9 @@ def match(cfg, lat, lon):
     if lat is None or lon is None or lat != lat or lon != lon:
         return None
     best = None
-    for loc in cfg["locations"]:
+    for loc in cfg.get("locations", []):
         d = _distance_m(lat, lon, loc["lat"], loc["lon"])
-        if d <= loc["radius_m"] and (best is None or d < best[0]):
+        if d <= loc.get("radius_m", DEFAULTS["radius_m"]) and (best is None or d < best[0]):
             best = (d, loc)
     return best[1] if best else None
 
@@ -101,8 +111,9 @@ def next_cheaper_start(loc, local_dt):
     """Start (local datetime) of a cheaper rate beginning within the next 24 hours, or None."""
     now_price = price_at(loc, local_dt)
     best = None
-    for t in loc.get("tariff", []):
-        h, m = divmod(_minutes(t["from"]), 60)
+    # Midnight covers day-of-week (`days`) tariff transitions.
+    times = {(0, 0)} | {divmod(_minutes(t[k]), 60) for t in loc.get("tariff", []) for k in ("from", "to")}
+    for h, m in times:
         for add in (0, 1):
             cand = (local_dt + dt.timedelta(days=add)).replace(hour=h, minute=m, second=0, microsecond=0)
             if local_dt < cand <= local_dt + dt.timedelta(hours=24) and price_at(loc, cand) < now_price:
