@@ -4,9 +4,9 @@ Snapshots are sparse and event-driven, so everything here is an estimate:
 energy comes from SoC deltas x battery capacity (BATTERY_KWH) or from
 integrating reported charging power.
 """
+from contextlib import closing
 import json
 import os
-import sqlite3
 
 import pandas as pd
 
@@ -44,7 +44,7 @@ def _asof(df, times, cols, direction="backward", tolerance="1h"):
     # normalise both sides to UTC/ns: callers may hold local-tz or different-resolution times
     utc_ns = "datetime64[ns, UTC]"
     left = pd.DataFrame({"time": pd.to_datetime(times, utc=True).astype(utc_ns)})
-    right = df[["time", *cols]].assign(time=df["time"].dt.tz_convert("UTC").astype(utc_ns))
+    right = df[["time", *cols]].assign(time=pd.to_datetime(df["time"], utc=True).astype(utc_ns)).sort_values("time", kind="stable")
     out = pd.merge_asof(
         left, right, on="time", direction=direction,
         tolerance=pd.Timedelta(tolerance) if tolerance else None,
@@ -126,12 +126,24 @@ def trips(odometer, battery, location=None, availability=None, battery_kwh=None)
         return pd.DataFrame(columns=cols)
     t["minutes"] = (t["end"] - t["start"]).dt.total_seconds() / 60
     t["avg_kmh"] = t["km"] / (t["minutes"] / 60)
-    b = battery.dropna(subset=["batteryChargeLevelPercentage"]) if not battery.empty else battery
-    t["soc_start"] = _asof(b, t["start"], ["batteryChargeLevelPercentage"]).to_numpy().ravel()
-    col = ["batteryChargeLevelPercentage"]
-    after = pd.Series(_asof(b, t["end"], col, "forward").to_numpy().ravel(), index=t.index)
-    before = pd.Series(_asof(b, t["end"], col).to_numpy().ravel(), index=t.index)
-    t["soc_end"] = after.fillna(before)          # no reading after the drive yet: use the last one before
+    col = "batteryChargeLevelPercentage"
+    if battery.empty or col not in battery:
+        t["soc_start"] = t["soc_end"] = float("nan")
+    else:
+        b = battery.assign(
+            at=battery["time"],
+            charging=battery["chargingStatusV2"].isin(CHARGING_STATES) if "chargingStatusV2" in battery else False,
+        )
+        valid = b[col].notna()
+        t["soc_start"] = _asof(b[valid], t["start"], [col])[col].to_numpy()
+        # Post-drive SoC stops at 10 min, the next drive, or charging start; pick the closer idle reading.
+        before = _asof(b[valid & ~b["charging"]], t["end"], [col, "at"])
+        after = _asof(b[valid | b["charging"]], t["end"], [col, "at", "charging"], "forward", "10min")
+        end, next_start = pd.to_datetime(t["end"], utc=True), pd.to_datetime(t["start"], utc=True).shift(-1)
+        before_at, after_at = pd.to_datetime(before["at"], utc=True), pd.to_datetime(after["at"], utc=True)
+        closer_after = before[col].isna() | ((after_at - end) <= (end - before_at))
+        use_after = after[col].notna() & ~after["charging"].eq(True) & ~(after_at > next_start) & closer_after
+        t["soc_end"] = after[col].where(use_after, before[col]).to_numpy()
     t["kwh"] = (t["soc_start"] - t["soc_end"]) / 100 * (battery_kwh or BATTERY_KWH)
     t["kwh_per_100km"] = t["kwh"] / t["km"] * 100
     short = t["km"] < MIN_KM_FOR_ENERGY
@@ -178,12 +190,13 @@ def charge_sessions(battery, battery_kwh=None):
 
 
 def derive_all(path):
-    db = sqlite3.connect(path)
-    b, o, a = load(db, "battery"), load(db, "odometer"), load(db, "availability")
+    from .collect import connect
+    with closing(connect(path)) as db:
+        b, o, a = load(db, "battery"), load(db, "odometer"), load(db, "availability")
     return trips(o, b, availability=a), charge_sessions(b)
 
 
-def idle_drain(battery, trip_table):
+def idle_drain(battery, trip_table, tz=None):
     """Daily SoC lost while parked: drops between consecutive non-charging readings
     that do not overlap a trip. Returns columns date, soc_lost_pct."""
     if battery.empty or "batteryChargeLevelPercentage" not in battery:
@@ -195,7 +208,8 @@ def idle_drain(battery, trip_table):
     ok = (drop > 0) & ~charging & ~charging.shift(fill_value=False)
     for _, tr in trip_table.iterrows():
         ok &= ~((prev["time"] < tr["end"]) & (b["time"] > tr["start"]))
-    out = pd.DataFrame({"date": b.loc[ok, "time"].dt.date, "soc_lost_pct": drop[ok]})
+    times = b.loc[ok, "time"].dt.tz_convert(tz) if tz is not None else b.loc[ok, "time"]
+    out = pd.DataFrame({"date": times.dt.date, "soc_lost_pct": drop[ok]})
     return out.groupby("date", as_index=False)["soc_lost_pct"].sum()
 
 

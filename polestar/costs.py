@@ -2,6 +2,7 @@
 
 Sessions are derived on read, so a correction is keyed by the session's start time (epoch seconds, UTC)."""
 import datetime as dt
+import math
 
 
 def key(start):
@@ -17,7 +18,7 @@ def load(db):
 def set_cost(db, start_ts, cost):
     """Store the total paid for the session (energy and any fee), replacing an earlier correction."""
     cost = float(cost)
-    if cost != cost or cost < 0:
+    if not math.isfinite(cost) or cost < 0:
         raise ValueError("cost must be a number of 0 or more")
     db.execute("INSERT OR REPLACE INTO session_costs (start_ts, cost, updated_at) VALUES (?,?,?)",
                (int(start_ts), cost, dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")))
