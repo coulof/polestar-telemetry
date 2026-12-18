@@ -1,4 +1,5 @@
 import pandas as pd
+import plotly.graph_objects as go
 import pytest
 
 from polestar import config, views
@@ -61,3 +62,10 @@ def test_distance_chart_stacks_trips_and_labels_only_the_longest_day_and_today()
     assert first[0].startswith("<b>Tue 10 Nov · 52 km</b> · 2 trips")
     assert first[1] == "08:00 Home → Office · 12 km · 20 min · ~2.0 kWh"
     assert fig.data[0].customdata[1][1] == "09:00 · 5 km · 10 min"       # places unknown: time only
+
+
+def test_air_bands_handles_nan_top(cfg):
+    fig = views.air_bands(go.Figure(), cfg, float("nan"))
+    ceil = cfg["air"]["moderate"] * 1.2
+    assert list(fig.layout.yaxis.range) == [0, ceil]
+    assert fig.layout.shapes[-1].y1 == ceil
