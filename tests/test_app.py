@@ -3,6 +3,8 @@ import time
 from pathlib import Path
 
 import pytest
+import streamlit as st
+import streamlit.testing.v1.local_script_runner as lsr
 from streamlit.testing.v1 import AppTest
 
 from demo import make_demo_db
@@ -202,6 +204,21 @@ def test_no_login_page_without_a_dashboard_password(app, monkeypatch):
     monkeypatch.delenv("DASHBOARD_PASSWORD", raising=False)
     at = app.run()
     assert len(at.tabs) >= 7 and not [b for b in at.sidebar.button if b.label == "Sign out"]
+
+
+def test_now_fragment_gates_expired_viewer_session(app, monkeypatch):
+    monkeypatch.setenv("DASHBOARD_PASSWORD", "view")
+    app.session_state["viewer_until"] = time.time() + 60
+    at = app.run()
+    assert not at.exception and len(at.tabs) >= 7
+    frag_id = next(iter(at._fragment_storage._fragments))
+    at.session_state["viewer_until"] = time.time() - 10
+    st.cache_data.clear()
+    monkeypatch.setattr(derive, "load", lambda *_: pytest.fail("telemetry read while locked"))
+    orig = lsr.RerunData
+    monkeypatch.setattr(lsr, "RerunData", lambda *a, **kw: orig(*a, **kw, fragment_id_queue=[frag_id], is_fragment_scoped_rerun=True))
+    at.run()
+    assert not at.exception and len(at.tabs) == 0 and not at.metric and [t.label for t in at.text_input] == ["Password"]
 
 
 def test_place_labels_need_the_admin_password_then_can_be_set_and_removed(app, demo_db):
