@@ -10,10 +10,11 @@ from datetime import datetime, timezone
 import httpx
 
 from . import config
-from .client import DOMAINS, PolestarClient
+from .client import DOMAINS, PolestarClient, parse_retry_after
 from .derive import CHARGING_STATES
 
 DB_PATH = os.environ.get("DB_PATH", "data/telemetry.db")
+MAX_BACKOFF = 3600  # 1 hour cap for exponential backoff across 429 poll cycles
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS snapshots (
@@ -110,9 +111,15 @@ def store(db, vin, domain, data):
     return cur.rowcount == 1
 
 
+def backoff_seconds(base, streak, retry_after=None):
+    """Wait time after `streak` (>= 1) consecutive 429 cycles: exponential backoff, at least Retry-After."""
+    wait = min(base * (2 ** streak), max(MAX_BACKOFF, base))
+    return max(wait, retry_after) if retry_after is not None else wait
+
+
 def collect_once(client, db):
     """Poll every domain once. A failing domain (HTTP error, timeout) is skipped so the others still
-    get stored; whatever was fetched is committed even if a later call raises."""
+    get stored, except HTTP 429 which stops the cycle immediately; whatever was fetched is committed."""
     new = {}
     fetched = False
     try:
@@ -122,6 +129,9 @@ def collect_once(client, db):
                 try:
                     data = client.telemetry(vin, domain)["data"]
                 except httpx.HTTPStatusError as e:
+                    if e.response.status_code == 429:   # rate-limited: stop the cycle so the loop can back off
+                        print(f"{domain}: HTTP 429")
+                        raise
                     if e.response.status_code != 404:   # 404 = the car has no data for this domain (e.g. charge locations)
                         print(f"{domain}: HTTP {e.response.status_code}")
                     continue
@@ -152,6 +162,34 @@ def is_active(db):
     ) in ("USAGE_MODE_DRIVING", "USAGE_MODE_ACTIVE", "USAGE_MODE_ENGINE_ON")
 
 
+def run(client, db, interval=None, interval_active=None, once=False):
+    streak = 0
+    while True:
+        cfg = config.load()  # re-read each cycle so edits apply without a restart
+        idle = interval or cfg["interval"]
+        active = interval_active or cfg["interval_active"]
+        stamp = datetime.now(timezone.utc).strftime("%H:%M:%S")
+        wait = None
+        try:
+            print(stamp, "new rows:", collect_once(client, db), flush=True)
+            streak = 0
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == 429:
+                streak += 1
+                base = active if is_active(db) else idle
+                retry_after = parse_retry_after(e.response.headers.get("Retry-After"))
+                wait = backoff_seconds(base, streak, retry_after)
+                msg = "rate limited (HTTP 429)" if once else f"rate limited (HTTP 429), backing off {wait:.0f}s"
+                print(stamp, msg, flush=True)
+            else:
+                print(stamp, "error:", type(e).__name__, flush=True)
+        except (httpx.HTTPError, sqlite3.Error, KeyError, ValueError) as e:   # keep polling through a bad cycle
+            print(stamp, "error:", type(e).__name__, flush=True)
+        if once:
+            break
+        time.sleep(wait if wait is not None else (active if is_active(db) else idle))
+
+
 def main():
     ap = argparse.ArgumentParser()
     mode = ap.add_mutually_exclusive_group(required=True)
@@ -161,19 +199,7 @@ def main():
     ap.add_argument("--interval-active", type=int, help="seconds while charging/driving (overrides config.toml)")
     args = ap.parse_args()
 
-    client, db = PolestarClient(), connect()
-    while True:
-        cfg = config.load()  # re-read each cycle so edits apply without a restart
-        idle = args.interval or cfg["interval"]
-        active = args.interval_active or cfg["interval_active"]
-        stamp = datetime.now(timezone.utc).strftime("%H:%M:%S")
-        try:
-            print(stamp, "new rows:", collect_once(client, db), flush=True)
-        except (httpx.HTTPError, sqlite3.Error, KeyError, ValueError) as e:   # keep polling through a bad cycle
-            print(stamp, "error:", type(e).__name__, flush=True)
-        if args.once:
-            break
-        time.sleep(active if is_active(db) else idle)
+    run(PolestarClient(), connect(), interval=args.interval, interval_active=args.interval_active, once=args.once)
 
 
 if __name__ == "__main__":

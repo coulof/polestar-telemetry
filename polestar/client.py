@@ -1,6 +1,9 @@
 """Minimal Polestar Data Portal M2M client: cached token + telemetry GETs."""
+import math
 import os
 import time
+from datetime import timezone
+from email.utils import parsedate_to_datetime
 
 import httpx
 from dotenv import load_dotenv
@@ -19,6 +22,29 @@ PATHS = {
     "chargeLocations": "charging/charge-locations", "globalChargeTimer": "charging/global-charge-timer",
     "parkingClimateTimer": "charging/parking-climate-timer", "isAtChargeLocation": "charging/is-at-charge-location",
 }
+VEHICLES_TTL = 86400  # 24 hours
+
+
+def parse_retry_after(value, now=None):
+    """Parse a Retry-After header (delay-seconds or HTTP-date) into seconds, or None if invalid."""
+    if not value:
+        return None
+    text = value.strip()
+    if not text:
+        return None
+    try:
+        secs = float(text)
+    except ValueError:
+        pass
+    else:
+        return secs if math.isfinite(secs) and secs >= 0 else None
+    try:
+        dt = parsedate_to_datetime(text)
+    except (TypeError, ValueError, IndexError):
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return max(0.0, dt.timestamp() - (time.time() if now is None else now))
 
 
 class PolestarClient:
@@ -28,9 +54,12 @@ class PolestarClient:
         self.client_id = client_id or os.environ["APP_ID"]
         self.secret = secret or os.environ["SECRET"]
         self.account_id = os.environ.get("ACCOUNT_ID", self.client_id)
+        self.vins = [v.strip() for v in os.environ.get("POLESTAR_VIN", "").split(",") if v.strip()]
         self.http = http or httpx.Client(timeout=30)
         self._token = None
         self._expires = 0.0
+        self._vehicles = None
+        self._vehicles_expires = 0.0
 
     def _auth(self):
         if self._token and time.time() < self._expires - 60:
@@ -54,15 +83,23 @@ class PolestarClient:
             if r.status_code == 401 and attempt < retries - 1:
                 self._token = None                      # expired or revoked early: fetch a new token and retry
                 continue
-            if r.status_code in (429, 502, 503, 504) and attempt < retries - 1:
-                wait = r.headers.get("Retry-After", "")
-                time.sleep(min(int(wait), 60) if wait.isdigit() else 2**attempt)
+            if r.status_code in (502, 503, 504) and attempt < retries - 1:
+                wait = parse_retry_after(r.headers.get("Retry-After"))
+                time.sleep(min(wait, 60) if wait is not None else 2**attempt)
                 continue
             r.raise_for_status()
             return r.json()
 
     def vehicles(self):
-        return self._get("/v1/vehicles")
+        if self.vins:
+            return {"data": list(self.vins)}
+        if self._vehicles is not None and time.time() < self._vehicles_expires:
+            return self._vehicles
+        res = self._get("/v1/vehicles")
+        if isinstance(res, dict) and res.get("data"):
+            self._vehicles = res
+            self._vehicles_expires = time.time() + VEHICLES_TTL
+        return res
 
     def telemetry(self, vin, domain):
         return self._get(f"/v1/vehicles/{vin}/{PATHS.get(domain, f'telemetry/{domain}')}")

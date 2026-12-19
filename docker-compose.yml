@@ -2,7 +2,7 @@ services:
   collector:
     build: .
     command: ["python", "-m", "polestar.collect", "--loop", "--interval", "300"]
-    env_file: .env          # M2M_ENDPOINT, APP_ID, SECRET, ACCOUNT_ID
+    env_file: .env          # M2M_ENDPOINT, APP_ID, SECRET, ACCOUNT_ID (optional: POLESTAR_VIN)
     volumes:
       - telemetry:/data
       - ./config.toml:/app/config.toml:ro,z   # poll intervals, priced locations
