@@ -20,8 +20,11 @@ fail() {   # fail ID WHY: record and notify, never data
 }
 
 ask() {    # ask: the prompt on stdin, Claude's text answer on stdout, from a neutral directory (no project context)
-  (cd "$WORK" && "$CLAUDE" -p --model "$MODEL" --tools "" --disable-slash-commands \
-    --strict-mcp-config --no-session-persistence --output-format text)
+  local answer rc                            # the CLI prints errors (e.g. an expired login) on stdout: log them, never notify them
+  answer="$(cd "$WORK" && "$CLAUDE" -p --model "$MODEL" --tools "" --disable-slash-commands \
+    --strict-mcp-config --no-session-persistence --output-format text)"; rc=$?
+  [ "$rc" = 0 ] || { echo "claude exited $rc: ${answer:0:300}" >&2; return "$rc"; }
+  printf '%s' "$answer"
 }
 
 grade() {  # grade ID: score the stored report; never fails the run

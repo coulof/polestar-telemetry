@@ -27,7 +27,7 @@ esac
 """
 FAKE_CLAUDE = r"""#!/usr/bin/env bash
 in="$(cat)"
-[ "${CLAUDE_FAIL:-}" = 1 ] && exit 1
+[ "${CLAUDE_FAIL:-}" = 1 ] && { echo "Login expired"; exit 1; }
 [ -n "${CLAUDE_FAIL_ID:-}" ] && [[ "$in" == *"$CLAUDE_FAIL_ID"* ]] && exit 1
 if [[ "$in" == JUDGE* ]]; then
   [ "${JUDGE_FAIL:-}" = 1 ] && exit 1
@@ -105,6 +105,11 @@ def test_claude_failure_is_recorded_and_notified(env):
     assert "curl" in log and "https://ntfy.test/topic" in log and "Title: Polestar report failed" in log
     assert "--store" not in log
     assert "failed while asking Claude" in r.stderr
+
+
+def test_the_cli_error_is_logged_but_not_notified_or_recorded(env):
+    r, log = env("report.sh", NOTIFY_URL="https://ntfy.test/topic", CLAUDE_FAIL="1")
+    assert "claude exited 1: Login expired" in r.stderr and "Login expired" not in log
 
 
 def test_empty_answer_counts_as_a_failure(env):
