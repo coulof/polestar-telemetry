@@ -112,6 +112,7 @@ mise run app                        # dashboard on http://localhost:8501
 3. Explore the `request_rvdc` records in the Polestar data export (meaning unverified).
 4. Saved charge locations: the API endpoint exists but returns 404 for this car, so there is nothing to import yet.
 5. A step-by-step guide to getting API access, with portal screenshots: the links and values are documented under Credentials, but the portal's own screens (registering, creating the credential, where each value is shown) are not described yet.
+6. Upgrade Pillow once it fixes [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) (no patched release yet): `uv lock --upgrade-package pillow`, test, deploy. Low risk until then: Pillow comes only through Streamlit, and nothing here uses `ImageMath` or accepts images.
 
 ## License
 
